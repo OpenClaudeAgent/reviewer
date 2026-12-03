@@ -37,6 +37,5 @@
     "high": 95,
     "low": 90,
     "break": 90
-  },
-  "disableBail": true
+  }
 }

@@ -68,8 +68,10 @@ campaign runs the agent review, HTTP, and adapter suites. It requires a passing
 baseline and an overall mutation score of at least 90%.
 
 Open `reports/mutation.html` to inspect each mutation and the tests that
-exercised it. Use `reports/mutation.json` for the underlying results, including
-survivors, uncovered mutations, and timeouts.
+exercised it. Stryker stops at the first test failure for each mutant. Run
+`npm run test:mutations -- --disableBail` to collect additional killing tests.
+Use `reports/mutation.json` for the underlying results, including survivors,
+uncovered mutations, and timeouts.
 
 The Stryker sandbox omits `tsconfig.json` because its config rewriter calls a
 legacy TypeScript API that TypeScript 7 no longer exports. Vitest transpiles
