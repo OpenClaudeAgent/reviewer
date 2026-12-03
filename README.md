@@ -39,7 +39,7 @@ Drafts are kept in the current browser tab while it remains open. Switching repo
 Use the Node version in `.node-version` and the npm version in `package.json`.
 Run `npm ci`, `npx playwright install chromium`, and then `npm run validate`. The command checks TypeScript and
 typed Oxlint, verifies the lint rules with fault and control fixtures, builds
-the browser app, runs Vitest with V8 coverage, checks two targeted mutations,
+the browser app, runs Vitest with V8 coverage, runs StrykerJS mutation testing,
 and runs the Playwright scenarios in Chromium. Review domain and application modules cannot import adapters or
 platform dependencies. Browser views access network data through the review
 session and view models.
@@ -47,7 +47,8 @@ session and view models.
 The module coverage report is written to `coverage/modules.md`, with exact
 counts in `coverage/modules.json` and per-file details in `coverage/`.
 GitHub Actions publishes the module table and uploads the coverage and JUnit
-reports, Playwright HTML report, and traces retained on failure. Assign every new production TypeScript file to a module in
+reports, StrykerJS reports, Playwright HTML report, and traces retained on failure.
+Assign every new production TypeScript file to a module in
 `scripts/coverage-modules.json`. Every module must reach at least 90% on
 each of statements, branches, functions and lines. The gate compares exact
 counts before rounding and includes executable files the test suite never
@@ -61,18 +62,18 @@ network requests out of views, including new components. Run `npm run lint`
 to check production code and `npm run lint:fixtures` to exercise the boundary
 with forbidden view imports and an allowed assembly path.
 
-Run `npm run test:mutations` to check two review guarantees in isolation:
+Run `npm run test:mutations` to run StrykerJS with Vitest against the entire
+`src/domain/agent-review.ts` and `src/application/agent-review.ts` files. The
+campaign runs the agent review, HTTP, and adapter suites. It requires a passing
+baseline and an overall mutation score of at least 90%.
 
-- A late agent reply is recorded against its batch. If the reviewer edited the
-  thread after sending it, the thread keeps its current status.
-- Retrying an identical submission returns its original revision ID and leaves
-  the stored revision history unchanged.
+Open `reports/mutation.html` to inspect each mutation and the tests that
+exercised it. Use `reports/mutation.json` for the underlying results, including
+survivors, uncovered mutations, and timeouts.
 
-The unchanged implementation must pass first. Each modified implementation
-must then fail at its designated assertion. A surviving mutation means the
-test accepted the regression. A different failure or a timeout means the run
-did not verify the assertion. Use the reported test and diagnostic to
-investigate before changing the gate.
+The Stryker sandbox omits `tsconfig.json` because its config rewriter calls a
+legacy TypeScript API that TypeScript 7 no longer exports. Vitest transpiles
+the agent suites, and `npm run typecheck` checks the project with its root config.
 
 ## Agent reviews
 
