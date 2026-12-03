@@ -1,5 +1,5 @@
-import type { CommentInput } from '../domain/comment';
-import type { Anchor } from '../shared/types';
+import type { NewComment } from './review-contract';
+import type { Anchor, Comment } from './types';
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -22,10 +22,17 @@ function isAnchor(value: unknown): value is Anchor {
     && code.every((line: unknown) => typeof line === 'string');
 }
 
-export function decodeCommentInput(value: Record<string, unknown>): CommentInput | undefined {
+export function decodeCommentInput(value: Record<string, unknown>): NewComment | undefined {
   const { scope, text, anchor, path } = value;
   if (typeof text !== 'string') return;
   if (scope === 'overall' && path === undefined && anchor === undefined) return { scope, text };
   if (scope === 'file' && isNonemptyString(path) && anchor === undefined) return { scope, text, path };
   if (scope === 'line' && path === undefined && isAnchor(anchor)) return { scope, text, anchor };
+}
+
+export function isComment(value: unknown): value is Comment {
+  if (!isRecord(value) || !decodeCommentInput(value)) return false;
+  const { id, status, outdated, createdAt } = value;
+  return isNonemptyString(id) && isNonemptyString(createdAt) && Number.isFinite(Date.parse(createdAt))
+    && typeof outdated === 'boolean' && (status === 'open' || status === 'sent' || status === 'resolved');
 }

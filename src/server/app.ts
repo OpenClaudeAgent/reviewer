@@ -10,7 +10,7 @@ import type { Query, RepoInfo, ReviewErrorResponse } from '../shared/review-cont
 import type { CommentStatus } from '../shared/types';
 import { assertGitRepo, reviewGit, ReviewerError } from './git';
 import { createRegistry } from './registry';
-import { decodeCommentInput, isNonemptyString, isRecord } from './decode';
+import { decodeCommentInput, isNonemptyString, isRecord } from '../shared/review-value';
 import { ReviewStorageError } from './review-json';
 import { createStore } from './store';
 import { createSubscriptions, type StartWatch } from './subscriptions';

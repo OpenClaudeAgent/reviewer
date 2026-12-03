@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
-import type { Query } from './api';
+import type { Query } from '../shared/review-contract';
 import { CommentBox } from './components/CommentBox';
 import { Toolbar } from './components/Toolbar';
 import { CommentThread } from './components/CommentThread';

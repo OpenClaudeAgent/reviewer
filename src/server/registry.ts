@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import type { RepoInfo } from '../shared/review-contract';
-import { isNonemptyString, isRecord } from './decode';
+import { isNonemptyString, isRecord } from '../shared/review-value';
 
 export function createRegistry(dataDir: string, assertRepo: (path: string) => Promise<void>) {
   const file = join(dataDir, 'registry.json');
