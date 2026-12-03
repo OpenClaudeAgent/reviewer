@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
 import type { Query } from './api';
 import { CommentBox } from './components/CommentBox';
 import { Toolbar } from './components/Toolbar';
@@ -47,7 +47,7 @@ const shallowEqual = (a: unknown[], b: unknown[]) =>
 
 function ReviewBody({ session, showResolved, layout }: { session: Session; showResolved: boolean; layout: Layout }) {
   const [, render] = useState(0);
-  useEffect(
+  useLayoutEffect(
     () =>
       session.subscribeSelector(
         (state) => [state.data, state.draft, state.textDrafts, state.error, state.repoId, state.query],
@@ -212,7 +212,7 @@ export function App({ session: suppliedSession }: { session?: Session } = {}) {
           )}
         </div>
       )}
-      <ReviewBody session={session} showResolved={showResolved} layout={layout} />
+      <ReviewBody key={`${repoId}:${query.mode}:${query.base ?? ''}:${data?.branch ?? ''}`} session={session} showResolved={showResolved} layout={layout} />
     </div>
   );
 }
