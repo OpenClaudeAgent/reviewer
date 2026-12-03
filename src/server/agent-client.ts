@@ -86,7 +86,8 @@ async function request<T>(
   return parsed;
 }
 
-export function createAgentClient(dataDir: string) {
+export function createAgentClient(configuredDataDir: string) {
+  const dataDir = resolve(configuredDataDir);
   const directory = join(dataDir, 'agent-bindings');
 
   async function bind(reviewId: string): Promise<Binding> {
