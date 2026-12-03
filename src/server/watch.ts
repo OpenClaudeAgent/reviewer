@@ -15,7 +15,7 @@ export function shouldIgnore(rel: string): boolean {
   return parts.some((p) => HEAVY.has(p));
 }
 
-export function watchRepo(repo: string, onChange: () => void, debounceMs = 300) {
+export function watchRepo(repo: string, onChange: () => void, debounceMs = 300, onError?: (e: unknown) => void) {
   let timer: NodeJS.Timeout | undefined;
   const watcher = watch(repo, {
     ignoreInitial: true,
@@ -25,8 +25,11 @@ export function watchRepo(repo: string, onChange: () => void, debounceMs = 300) 
     clearTimeout(timer);
     timer = setTimeout(onChange, debounceMs);
   });
+  // An EventEmitter 'error' with no listener throws and would take down the whole server.
+  watcher.on('error', (e) => onError?.(e));
   const ready = new Promise<void>((resolve) => watcher.once('ready', () => resolve()));
   return {
+    watcher,
     ready,
     close: async () => {
       clearTimeout(timer);

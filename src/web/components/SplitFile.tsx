@@ -15,7 +15,7 @@ function Half({ file, line, side }: { file: FileDiff; line?: Line; side: Side })
   return (
     <div class={`half ${line.kind}`}>
       <span class={`no${no !== undefined ? ' clickable' : ''}`} title="Comment on this line (shift-click to extend)"
-        onClick={(e) => no !== undefined && ctx.beginDraft(file.path, side, no, e.shiftKey)}>{no ?? ''}</span>
+        onClick={(e) => no !== undefined && ctx.beginDraft(file, side, no, e.shiftKey)}>{no ?? ''}</span>
       <span class="sign">{line.kind === 'add' ? '+' : line.kind === 'del' ? '−' : ''}</span>
       <code class="code" dangerouslySetInnerHTML={{ __html: highlightLine(file.path, line.text.replace(/\r$/, '')) || ' ' }} />
     </div>
@@ -46,7 +46,7 @@ function SplitTable({ file, placement }: { file: FileDiff; placement: Placement 
                 {threads.length > 0 && <div class="row-extra"><CommentThread comments={threads} /></div>}
                 {draftHere && (
                   <div class="row-extra">
-                    <CommentBox onCancel={ctx.cancelDraft} onSubmit={(t) => ctx.submitDraft(file, t)} />
+                    <CommentBox initial={d?.text} onTextChange={ctx.setDraftText} onCancel={ctx.cancelDraft} onSubmit={(t) => ctx.submitDraft(t)} />
                   </div>
                 )}
               </Fragment>

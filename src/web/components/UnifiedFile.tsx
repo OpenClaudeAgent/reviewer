@@ -27,16 +27,16 @@ function DiffTable({ file, placement }: { file: FileDiff; placement: Placement }
               <Fragment key={j}>
                 <div class={`row ${l.kind}`}>
                   <span class={`no${l.oldNo !== undefined ? ' clickable' : ''}`} title="Comment on this line (shift-click to extend)"
-                    onClick={(e) => l.oldNo !== undefined && ctx.beginDraft(file.path, 'old', l.oldNo, e.shiftKey)}>{l.oldNo ?? ''}</span>
+                    onClick={(e) => l.oldNo !== undefined && ctx.beginDraft(file, 'old', l.oldNo, e.shiftKey)}>{l.oldNo ?? ''}</span>
                   <span class={`no${l.newNo !== undefined ? ' clickable' : ''}`} title="Comment on this line (shift-click to extend)"
-                    onClick={(e) => l.newNo !== undefined && ctx.beginDraft(file.path, 'new', l.newNo, e.shiftKey)}>{l.newNo ?? ''}</span>
+                    onClick={(e) => l.newNo !== undefined && ctx.beginDraft(file, 'new', l.newNo, e.shiftKey)}>{l.newNo ?? ''}</span>
                   <span class="sign">{SIGN[l.kind]}</span>
                   <code class="code" dangerouslySetInnerHTML={{ __html: highlightLine(file.path, l.text.replace(/\r$/, '')) || ' ' }} />
                 </div>
                 {threads.length > 0 && <div class="row-extra"><CommentThread comments={threads} /></div>}
                 {draftHere && (
                   <div class="row-extra">
-                    <CommentBox onCancel={ctx.cancelDraft} onSubmit={(t) => ctx.submitDraft(file, t)} />
+                    <CommentBox initial={d?.text} onTextChange={ctx.setDraftText} onCancel={ctx.cancelDraft} onSubmit={(t) => ctx.submitDraft(t)} />
                   </div>
                 )}
               </Fragment>

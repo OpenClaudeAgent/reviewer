@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 export function CommentBox(props: {
   onSubmit: (text: string) => void;
   onCancel: () => void;
+  onTextChange?: (text: string) => void;
   initial?: string;
   submitLabel?: string;
 }) {
@@ -17,7 +18,11 @@ export function CommentBox(props: {
         rows={3}
         value={text}
         placeholder="Write a comment… (Cmd+Enter to add, Esc to cancel)"
-        onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
+        onInput={(e) => {
+          const v = (e.target as HTMLTextAreaElement).value;
+          setText(v);
+          props.onTextChange?.(v);
+        }}
         onKeyDown={(e) => {
           if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && ok) props.onSubmit(text.trim());
           if (e.key === 'Escape') props.onCancel();

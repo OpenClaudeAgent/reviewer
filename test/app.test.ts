@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
+import http from 'node:http';
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -144,5 +145,54 @@ describe('app', () => {
   it('server listens on loopback only', async () => {
     const s = await setup();
     expect(s.app.server.address()).toMatchObject({ address: '127.0.0.1' });
+  });
+});
+
+/** Raw request so tests can set Host and Origin, which fetch will not let them. */
+function raw(port: number, opts: { method?: string; path: string; headers?: Record<string, string>; body?: string }) {
+  return new Promise<{ status: number; body: string }>((ok, fail) => {
+    const req = http.request(
+      { host: '127.0.0.1', port, method: opts.method ?? 'GET', path: opts.path, headers: opts.headers },
+      (res) => {
+        let body = '';
+        res.on('data', (d) => (body += d));
+        res.on('end', () => ok({ status: res.statusCode ?? 0, body }));
+      },
+    );
+    req.on('error', fail);
+    if (opts.body) req.write(opts.body);
+    req.end();
+  });
+}
+
+describe('local API hardening', () => {
+  it('rejects a Host header that is not loopback (DNS rebinding)', async () => {
+    const s = await setup();
+    const r = await raw(s.port, { path: '/api/repos', headers: { host: `evil.example:${s.port}` } });
+    expect(r.status).toBe(403);
+    expect(r.body).not.toContain(s.repo.dir);
+  });
+
+  it('rejects a cross-origin Origin header', async () => {
+    const s = await setup();
+    const r = await raw(s.port, { path: '/api/repos', headers: { origin: 'http://evil.example' } });
+    expect(r.status).toBe(403);
+  });
+
+  it('rejects a POST that is not application/json', async () => {
+    const s = await setup();
+    const r = await raw(s.port, {
+      method: 'POST', path: `/api/repos/${s.id}/comments?mode=uncommitted`,
+      headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ scope: 'overall', text: 'x' }),
+    });
+    expect(r.status).toBe(415);
+    expect((await s.api(`/api/repos/${s.id}/diff?mode=uncommitted`)).body.comments).toEqual([]);
+  });
+
+  it('still accepts loopback and localhost hosts and the same origin', async () => {
+    const s = await setup();
+    const ok1 = await raw(s.port, { path: '/api/repos', headers: { host: `127.0.0.1:${s.port}`, origin: `http://127.0.0.1:${s.port}` } });
+    const ok2 = await raw(s.port, { path: '/api/repos', headers: { host: `localhost:${s.port}` } });
+    expect([ok1.status, ok2.status]).toEqual([200, 200]);
   });
 });

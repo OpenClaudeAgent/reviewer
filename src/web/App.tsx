@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import type { CommentStatus, FileDiff } from '../shared/types';
 import { buildPrompt } from '../shared/prompt';
 import { api, subscribe, type Branches, type DiffResponse, type Query, type RepoInfo } from './api';
@@ -8,7 +8,9 @@ import { CommentThread } from './components/CommentThread';
 import { DiffView, type Layout } from './components/DiffView';
 import { FileList } from './components/FileList';
 import { visibleComments } from './lifecycle';
-import { codeFor, goneComments } from './placement';
+import { startDraft } from './draft';
+import { createLatest } from './latest';
+import { goneComments } from './placement';
 import { ReviewContext, type Draft, type ReviewCtx } from './review-context';
 
 type Theme = 'light' | 'dark';
@@ -96,13 +98,19 @@ export function App() {
     if (query.mode === 'branch' && !query.base && branches?.defaultBase) setQuery({ mode: 'branch', base: branches.defaultBase });
   }, [query.mode, query.base, branches]);
 
+  // Only the newest diff request may update the page: a slow answer for a repo or mode the reviewer has
+  // already left must never overwrite the current view.
+  const latest = useRef(createLatest());
   const load = useCallback(async () => {
+    const isCurrent = latest.current.begin();
     if (!repoId || (query.mode === 'branch' && !query.base)) return;
     try {
-      setData(await api.diff(repoId, query));
+      const d = await api.diff(repoId, query);
+      if (!isCurrent()) return;
+      setData(d);
       setError(null);
     } catch (e) {
-      setError((e as Error).message);
+      if (isCurrent()) setError((e as Error).message);
     }
   }, [repoId, query.mode, query.base]);
   useEffect(() => { void load(); }, [load]);
@@ -143,20 +151,16 @@ export function App() {
   const ctx: ReviewCtx = {
     comments: visible,
     draft,
-    beginDraft: (path, side, line, extend) =>
-      setDraft((d) =>
-        extend && d && d.path === path && d.side === side
-          ? { ...d, start: Math.min(d.start, line), end: Math.max(d.end, line) }
-          : { path, side, start: line, end: line },
-      ),
+    beginDraft: (file: FileDiff, side, line, extend) => setDraft((d) => startDraft(d, file, side, line, extend)),
+    setDraftText: (text) => setDraft((d) => (d ? { ...d, text } : d)),
     cancelDraft: () => setDraft(null),
-    submitDraft: (file: FileDiff, text: string) =>
+    submitDraft: (text: string) =>
       run(async () => {
         if (!draft || !repoId) return;
         await api.addComment(repoId, query, {
           scope: 'line',
           text,
-          anchor: { path: draft.path, side: draft.side, startLine: draft.start, endLine: draft.end, code: codeFor(file, draft.side, draft.start, draft.end) },
+          anchor: { path: draft.path, side: draft.side, startLine: draft.start, endLine: draft.end, code: draft.code },
         });
         setDraft(null);
       }),

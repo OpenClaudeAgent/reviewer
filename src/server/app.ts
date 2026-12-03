@@ -52,9 +52,14 @@ export function createApp(opts: { dataDir: string; webDir?: string }) {
     if (!entryP) {
       entryP = (async () => {
         const clients = new Set<http.ServerResponse>();
-        const watcher = watchRepo(repo.path, () => {
-          for (const c of clients) c.write('event: changed\ndata: {}\n\n');
-        });
+        const watcher = watchRepo(
+          repo.path,
+          () => {
+            for (const c of clients) c.write('event: changed\ndata: {}\n\n');
+          },
+          300,
+          (e) => console.error(`reviewer: file watcher problem in ${repo.path}:`, e instanceof Error ? e.message : e),
+        );
         await watcher.ready;
         return { watcher, clients };
       })();
@@ -114,6 +119,17 @@ export function createApp(opts: { dataDir: string; webDir?: string }) {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     const { pathname } = url;
     const method = req.method ?? 'GET';
+
+    // Binding to loopback is not enough: a web page can still reach the server through the browser
+    // (DNS rebinding, or a cross-site POST). Only our own page, opened on this address, may talk to it.
+    const port = (server.address() as AddressInfo).port;
+    if (![`127.0.0.1:${port}`, `localhost:${port}`].includes(req.headers.host ?? ''))
+      throw new HttpError(403, 'Forbidden host');
+    const origin = req.headers.origin;
+    if (origin && ![`http://127.0.0.1:${port}`, `http://localhost:${port}`].includes(origin))
+      throw new HttpError(403, 'Forbidden origin');
+    if (['POST', 'PATCH', 'PUT'].includes(method) && !/^application\/json\b/i.test(req.headers['content-type'] ?? ''))
+      throw new HttpError(415, 'Content-Type must be application/json');
 
     if (!pathname.startsWith('/api/')) return serveStatic(pathname, res);
 
