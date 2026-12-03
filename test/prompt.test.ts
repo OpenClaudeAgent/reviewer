@@ -1,0 +1,57 @@
+import { describe, it, expect } from 'vitest';
+import { buildPrompt } from '../src/shared/prompt';
+import type { Comment } from '../src/shared/types';
+
+const ctx = { repoName: 'migrosapp', mode: 'uncommitted' as const };
+const base = { status: 'open' as const, outdated: false, createdAt: 'x' };
+const line = (id: string, text: string, code = ['val x = 1'], path = 'src/A.kt', status: Comment['status'] = 'open'): Comment => ({
+  ...base, id, status, scope: 'line', text, anchor: { path, side: 'new', startLine: 40, endLine: 39 + code.length, code },
+});
+const overall = (text: string): Comment => ({ ...base, id: 'o', scope: 'overall', text });
+const fileC = (text: string): Comment => ({ ...base, id: 'f', scope: 'file', path: 'src/B.kt', text });
+
+describe('buildPrompt', () => {
+  it('includes only open comments', () => {
+    const p = buildPrompt(ctx, [line('1', 'fix me'), line('2', 'already sent', ['y'], 'src/A.kt', 'sent'), line('3', 'done', ['z'], 'src/A.kt', 'resolved')]);
+    expect(p).toContain('fix me');
+    expect(p).not.toContain('already sent');
+    expect(p).not.toContain('done');
+  });
+
+  it('states repo, mode and base', () => {
+    expect(buildPrompt(ctx, [overall('x')])).toContain('migrosapp');
+    expect(buildPrompt(ctx, [overall('x')])).toContain('uncommitted changes against HEAD');
+    const b = buildPrompt({ repoName: 'migrosapp', mode: 'branch', branch: 'feature/cart', base: 'develop' }, [overall('x')]);
+    expect(b).toContain('feature/cart');
+    expect(b).toContain('develop');
+  });
+
+  it('renders file range and code for line comments', () => {
+    const p = buildPrompt(ctx, [line('1', 'handle discounts', ['a', 'b'])]);
+    expect(p).toContain('src/A.kt');
+    expect(p).toContain('Lines 40-41 (new)');
+    expect(p).toContain('```\na\nb\n```');
+    expect(p).toContain('handle discounts');
+  });
+
+  it('renders a single line as "Line N"', () => {
+    expect(buildPrompt(ctx, [line('1', 't')])).toContain('Line 40 (new)');
+  });
+
+  it('renders overall comments before file comments', () => {
+    const p = buildPrompt(ctx, [fileC('whole file note'), line('1', 'line note'), overall('general note')]);
+    expect(p.indexOf('general note')).toBeLessThan(p.indexOf('whole file note'));
+    expect(p.indexOf('general note')).toBeLessThan(p.indexOf('line note'));
+    expect(p).toContain('src/B.kt');
+  });
+
+  it('returns empty string with no open comments', () => {
+    expect(buildPrompt(ctx, [])).toBe('');
+    expect(buildPrompt(ctx, [line('1', 'x', ['a'], 'src/A.kt', 'sent')])).toBe('');
+  });
+
+  it('fences code containing backticks safely', () => {
+    const p = buildPrompt(ctx, [line('1', 't', ['val s = ```'])]);
+    expect(p).toContain('````\nval s = ```\n````');
+  });
+});
