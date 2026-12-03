@@ -26,7 +26,7 @@ export type ReviewSession = {
 };
 
 export class AgentReviewError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(readonly kind: 'invalid' | 'forbidden' | 'missing' | 'conflict', message: string) {
     super(message);
   }
 }
@@ -47,7 +47,7 @@ export function publicReview(review: ReviewSession): AgentReview {
 }
 
 export function requireOpen(review: ReviewSession) {
-  if (review.closed) throw new AgentReviewError(409, 'Review is closed');
+  if (review.closed) throw new AgentReviewError('conflict', 'Review is closed');
 }
 
 export function changeThread(review: ReviewSession, id: string, command: CommentCommand): Comment | null {

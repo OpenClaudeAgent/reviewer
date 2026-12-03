@@ -10,11 +10,11 @@ export class ReviewStorageError extends Error {
   }
 }
 
-function isComment(value: unknown): value is Comment {
+export function isSavedComment(value: unknown): value is Comment {
   if (!isRecord(value) || !decodeCommentInput(value)) return false;
   const { id, status, outdated, createdAt } = value;
   return isNonemptyString(id) && isNonemptyString(createdAt) && Number.isFinite(Date.parse(createdAt))
-    && typeof outdated === 'boolean' && (status === 'open' || status === 'sent' || status === 'resolved');
+    && typeof outdated === 'boolean' && (status === 'open' || status === 'sent' || status === 'answered' || status === 'resolved');
 }
 
 function invalid(): never {
@@ -39,7 +39,7 @@ export function decodeReview(raw: string): ReviewData {
 
   const comments = version === undefined && !Object.hasOwn(value, 'comments') ? [] : value.comments;
   const viewed = version === undefined && !Object.hasOwn(value, 'viewed') ? {} : value.viewed;
-  if (!Array.isArray(comments) || !comments.every(isComment) || !isRecord(viewed)) return invalid();
+  if (!Array.isArray(comments) || !comments.every(isSavedComment) || !isRecord(viewed)) return invalid();
   if (new Set(comments.map(({ id }) => id)).size !== comments.length) return invalid();
   const entries = Object.entries(viewed);
   if (!entries.every(([path, hash]) => isNonemptyString(path) && isNonemptyString(hash))) return invalid();

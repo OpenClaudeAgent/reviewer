@@ -31,9 +31,9 @@ export function createAgentReviews(dependencies: Dependencies) {
 
   async function load(id: string, role: Role, token: string): Promise<ReviewSession> {
     const review = await storage.load(id);
-    if (!review) throw new AgentReviewError(404, 'Unknown review');
+    if (!review) throw new AgentReviewError('missing', 'Unknown review');
     const expected = role === 'agent' ? review.agentDigest : review.reviewerDigest;
-    if (!token || digest(token) !== expected) throw new AgentReviewError(403, 'Invalid review credentials');
+    if (!token || digest(token) !== expected) throw new AgentReviewError('forbidden', 'Invalid review credentials');
     return review;
   }
 
@@ -93,7 +93,7 @@ export function createAgentReviews(dependencies: Dependencies) {
     },
     async checkRepo(id: string, token: string, repoId: string) {
       if ((await load(id, 'reviewer', token)).repoId !== repoId) {
-        throw new AgentReviewError(404, 'Review does not belong to this repository');
+        throw new AgentReviewError('missing', 'Review does not belong to this repository');
       }
     },
     snapshot(id: string, token: string) {
@@ -135,11 +135,11 @@ export function createAgentReviews(dependencies: Dependencies) {
           if (JSON.stringify(existing.comments.map(comment => comment.id).sort()) === JSON.stringify(ids)) {
             return { batchId: existing.id, revisionId: existing.revisionId };
           }
-          throw new AgentReviewError(409, 'The agent must submit the current batch before another can be sent');
+          throw new AgentReviewError('conflict', 'The agent must submit the current batch before another can be sent');
         }
         const selected = review.comments.filter(comment => ids.includes(comment.id) && comment.status === 'open');
         if (!ids.length || selected.length !== ids.length) {
-          throw new AgentReviewError(400, 'A batch must contain open comments from this review');
+          throw new AgentReviewError('invalid', 'A batch must contain open comments from this review');
         }
         const snapshot = await capture(review.repoPath);
         const captured = revision(snapshot);
@@ -156,7 +156,7 @@ export function createAgentReviews(dependencies: Dependencies) {
     async wait(id: string, token: string, signal: AbortSignal): Promise<AgentWait> {
       await load(id, 'agent', token);
       if (signal.aborted) return { kind: 'pending' };
-      if (waiting.has(id)) throw new AgentReviewError(409, 'Another agent is already waiting for this review');
+      if (waiting.has(id)) throw new AgentReviewError('conflict', 'Another agent is already waiting for this review');
       let wake!: () => void;
       const ready = new Promise<void>(resolve => { wake = resolve; });
       waiting.set(id, wake);
@@ -177,11 +177,11 @@ export function createAgentReviews(dependencies: Dependencies) {
       return serialize(id, async () => {
         const review = await load(id, 'agent', token);
         const batch = review.batches.find(candidate => candidate.id === batchId);
-        if (!batch) throw new AgentReviewError(404, 'Unknown batch');
+        if (!batch) throw new AgentReviewError('missing', 'Unknown batch');
         const replies = sortedReplies(input);
         if (batch.submission) {
           if (JSON.stringify(batch.submission.replies) !== JSON.stringify(replies)) {
-            throw new AgentReviewError(409, 'This batch already has a different submission');
+            throw new AgentReviewError('conflict', 'This batch already has a different submission');
           }
           return { kind: 'submitted', reviewId: id, batchId, revisionId: batch.submission.revisionId };
         }
@@ -190,7 +190,7 @@ export function createAgentReviews(dependencies: Dependencies) {
         if (threadIds.size !== replies.length || replies.some(reply =>
           !reply.text.trim() || !batch.comments.some(comment => comment.id === reply.commentId),
         )) {
-          throw new AgentReviewError(400, 'Replies must be nonempty and refer to distinct threads in the batch');
+          throw new AgentReviewError('invalid', 'Replies must be nonempty and refer to distinct threads in the batch');
         }
         const captured = revision(await capture(review.repoPath));
         publishSubmission(review, batch, captured, replies, newId);

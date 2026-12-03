@@ -8,6 +8,7 @@ import { createAgentReviews } from '../application/agent-review';
 import { AgentReviewError } from '../domain/agent-review';
 import { reanchor } from '../domain/anchor';
 import { createAgentRoutes } from './agent-routes';
+import { AgentStorageError } from './agent-json';
 import { createAgentReviewStorage } from './agent-store';
 import { parseDiff } from './parse';
 import { createReviewUseCases, type ReviewStorage } from '../application/review';
@@ -222,7 +223,11 @@ export function createApp(opts: {
       if (res.headersSent) return res.end();
       const error = e instanceof Error ? e.message : String(e);
       const reply = (status: number, code: string) => send(res, status, { error, code } satisfies ReviewErrorResponse);
-      if (e instanceof AgentReviewError) return reply(e.status, 'agent_review_error');
+      if (e instanceof AgentReviewError) {
+        const statuses = { invalid: 400, forbidden: 403, missing: 404, conflict: 409 };
+        return reply(statuses[e.kind], `agent_review_${e.kind}`);
+      }
+      if (e instanceof AgentStorageError) return reply(500, 'agent_review_storage_invalid');
       if (e instanceof HttpError) return reply(e.status, e.code);
       if (e instanceof ReviewStorageError) return reply(e.code === 'review_unsupported_version' ? 409 : 500, e.code);
       if (e instanceof ReviewerError) return reply(400, 'git_error');

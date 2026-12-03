@@ -16,25 +16,25 @@ type Dependencies = {
 
 function object(value: unknown): Record<string, unknown> {
   if (!isRecord(value)) {
-    throw new AgentReviewError(400, 'Expected a JSON object');
+    throw new AgentReviewError('invalid', 'Expected a JSON object');
   }
   return value;
 }
 
 function requiredString(value: unknown, field: string): string {
-  if (typeof value !== 'string' || !value.trim()) throw new AgentReviewError(400, `${field} is required`);
+  if (typeof value !== 'string' || !value.trim()) throw new AgentReviewError('invalid', `${field} is required`);
   return value;
 }
 
 function stringList(value: unknown): string[] {
   if (!Array.isArray(value) || !value.every(item => typeof item === 'string' && item)) {
-    throw new AgentReviewError(400, 'ids must contain comment IDs');
+    throw new AgentReviewError('invalid', 'ids must contain comment IDs');
   }
   return value;
 }
 
 function parseReplies(value: unknown): AgentReplyInput[] {
-  if (!Array.isArray(value)) throw new AgentReviewError(400, 'replies must be an array');
+  if (!Array.isArray(value)) throw new AgentReviewError('invalid', 'replies must be an array');
   return value.map(entry => {
     const { commentId, text } = object(entry);
     return { commentId: requiredString(commentId, 'commentId'), text: requiredString(text, 'Reply text') };
@@ -65,11 +65,11 @@ export function createAgentRoutes({ reviews, registerRepo, readBody, send }: Dep
         return send(response, 201, { reviewId, url: reviewUrl.href, agentToken });
       }
       const match = /^\/api\/agent\/reviews\/([^/]+)(?:\/(send|wait|submit|close))?$/.exec(path);
-      if (!match) throw new AgentReviewError(404, 'Unknown agent route');
+      if (!match) throw new AgentReviewError('missing', 'Unknown agent route');
       const [, id, action] = match;
       const bearer = token(request);
       if (method === 'GET' && !action) return send(response, 200, await reviews.inspect(id, bearer));
-      if (method !== 'POST') throw new AgentReviewError(404, 'Unknown agent route');
+      if (method !== 'POST') throw new AgentReviewError('missing', 'Unknown agent route');
       if (action === 'send') {
         const { ids } = object(await readBody(request));
         return send(response, 200, await reviews.send(id, bearer, stringList(ids)));
@@ -79,7 +79,7 @@ export function createAgentRoutes({ reviews, registerRepo, readBody, send }: Dep
         const { batchId, replies } = object(await readBody(request));
         return send(response, 200, await reviews.submit(id, bearer, requiredString(batchId, 'Batch ID'), parseReplies(replies)));
       }
-      if (action !== 'wait') throw new AgentReviewError(404, 'Unknown agent route');
+      if (action !== 'wait') throw new AgentReviewError('missing', 'Unknown agent route');
       const lifetime = new AbortController();
       const abort = () => lifetime.abort();
       response.once('close', abort);
@@ -98,19 +98,19 @@ export function createAgentRoutes({ reviews, registerRepo, readBody, send }: Dep
       if (method === 'GET' && rest === 'diff') return send(response, 200, await reviews.snapshot(id, bearer));
       if (method === 'POST' && rest === 'comments') {
         const input = decodeCommentInput(object(await readBody(request)));
-        if (!input?.text.trim()) throw new AgentReviewError(400, 'Invalid comment scope, text or location');
+        if (!input?.text.trim()) throw new AgentReviewError('invalid', 'Invalid comment scope, text or location');
         return send(response, 200, await reviews.addComment(id, bearer, input));
       }
       if (method === 'POST' && rest === 'viewed') {
         const { path, hash } = object(await readBody(request));
-        if (hash !== null && typeof hash !== 'string') throw new AgentReviewError(400, 'Invalid file hash');
+        if (hash !== null && typeof hash !== 'string') throw new AgentReviewError('invalid', 'Invalid file hash');
         await reviews.setViewed(id, bearer, requiredString(path, 'File path'), hash);
         return send(response, 200, { ok: true });
       }
       if (method === 'POST' && rest === 'comments/status') {
         const { ids, status } = object(await readBody(request));
         if (status !== 'resolved' && status !== 'open') {
-          throw new AgentReviewError(400, 'Send agent feedback through the batch endpoint');
+          throw new AgentReviewError('invalid', 'Send agent feedback through the batch endpoint');
         }
         await reviews.changeComments(id, bearer, stringList(ids), { type: reviewerActions[status] });
         return send(response, 200, { ok: true });
@@ -125,7 +125,7 @@ export function createAgentRoutes({ reviews, registerRepo, readBody, send }: Dep
         await reviews.changeComments(id, bearer, [comment], { type: 'delete' });
         return send(response, 200, { ok: true });
       }
-      throw new AgentReviewError(404, 'Unknown review route');
+      throw new AgentReviewError('missing', 'Unknown review route');
     },
   };
 }

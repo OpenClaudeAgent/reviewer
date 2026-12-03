@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AgentReviewStorage } from '../application/agent-review';
-import type { ReviewSession } from '../domain/agent-review';
+import { decodeAgentReview } from './agent-json';
 
 export async function writePrivateFile(path: string, data: unknown) {
   const temporary = `${path}.${randomUUID()}.tmp`;
@@ -20,14 +20,16 @@ export function createAgentReviewStorage(dataDir: string): AgentReviewStorage {
     async load(id) {
       if (!/^[a-f0-9-]{36}$/.test(id)) return undefined;
       try {
-        return JSON.parse(await readFile(join(directory, `${id}.json`), 'utf8')) as ReviewSession;
+        return decodeAgentReview(await readFile(join(directory, `${id}.json`), 'utf8'), id);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
     },
     async save(review) {
+      const stored = { version: 1, ...review };
+      decodeAgentReview(JSON.stringify(stored), review.id);
       await mkdir(directory, { recursive: true, mode: 0o700 });
-      await writePrivateFile(join(directory, `${review.id}.json`), review);
+      await writePrivateFile(join(directory, `${review.id}.json`), stored);
     },
   };
 }
