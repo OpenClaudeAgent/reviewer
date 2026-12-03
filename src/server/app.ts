@@ -1,16 +1,20 @@
 import http from 'node:http';
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { basename, extname, join, resolve } from 'node:path';
+import { extname, join, resolve, sep } from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { assertGitRepo, currentBranch, getRawDiff, listBranches, ReviewerError } from './git';
-import { parseDiff } from './parse';
-import { reanchor } from './anchor';
-import { createStore, type StoreKey } from './store';
-import { watchRepo } from './watch';
+import { createReviewUseCases, type ReviewStorage } from '../application/review';
 import type { CommentStatusAction } from '../domain/comment';
+import type { Query, RepoInfo, ReviewErrorResponse } from '../shared/review-contract';
 import type { CommentStatus } from '../shared/types';
+import { assertGitRepo, reviewGit, ReviewerError } from './git';
+import { createRegistry } from './registry';
+import { decodeCommentInput, isNonemptyString, isRecord } from './decode';
+import { ReviewStorageError } from './review-json';
+import { createStore } from './store';
+import { createSubscriptions, type StartWatch } from './subscriptions';
+import { watchRepo } from './watch';
 
 const statusActions = {
   sent: 'confirmCopy',
@@ -22,9 +26,8 @@ function isCommentStatus(value: unknown): value is CommentStatus {
   return typeof value === 'string' && Object.hasOwn(statusActions, value);
 }
 
-type Repo = { id: string; path: string; name: string };
 class HttpError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public code = 'invalid_request') {
     super(message);
   }
 }
@@ -34,62 +37,37 @@ const MIME: Record<string, string> = {
   '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon',
 };
 
-export function createApp(opts: { dataDir: string; webDir?: string }) {
+export function createApp(opts: {
+  dataDir: string;
+  webDir?: string;
+  storage?: ReviewStorage;
+  startWatch?: StartWatch;
+}) {
   const webDir = opts.webDir ?? resolve(import.meta.dirname, '../../dist/web');
-  const store = createStore(opts.dataDir);
-  const registryFile = join(opts.dataDir, 'registry.json');
-  const repos = new Map<string, Repo>();
-  try {
-    for (const r of JSON.parse(readFileSync(registryFile, 'utf8')) as Repo[]) repos.set(r.id, r);
-  } catch {
-    /* no registry yet */
-  }
+  const reviews = createReviewUseCases(reviewGit, opts.storage ?? createStore(opts.dataDir), () => ({
+    id: randomUUID(), createdAt: new Date().toISOString(),
+  }));
+  const registry = createRegistry(opts.dataDir, assertGitRepo);
+  const subscriptions = createSubscriptions(
+    opts.startWatch ?? ((path, notify) => watchRepo(path, notify, 300, (error) => console.error('reviewer: watcher:', error))),
+    (error) => console.error('reviewer: could not close watcher:', error),
+  );
 
-  async function registerRepo(path: string): Promise<string> {
-    const p = resolve(path);
-    await assertGitRepo(p);
-    const id = createHash('sha1').update(p).digest('hex').slice(0, 10);
-    repos.set(id, { id, path: p, name: basename(p) });
-    mkdirSync(opts.dataDir, { recursive: true });
-    writeFileSync(registryFile, JSON.stringify([...repos.values()], null, 2));
-    return id;
-  }
-
-  // --- live updates: one watcher per repo, shared by all open pages ---
-  type Entry = { watcher: ReturnType<typeof watchRepo>; clients: Set<http.ServerResponse> };
-  const entries = new Map<string, Promise<Entry>>();
-
-  async function subscribe(repo: Repo, req: http.IncomingMessage, res: http.ServerResponse) {
-    let entryP = entries.get(repo.id);
-    if (!entryP) {
-      entryP = (async () => {
-        const clients = new Set<http.ServerResponse>();
-        const watcher = watchRepo(
-          repo.path,
-          () => {
-            for (const c of clients) c.write('event: changed\ndata: {}\n\n');
-          },
-          300,
-          (e) => console.error(`reviewer: file watcher problem in ${repo.path}:`, e instanceof Error ? e.message : e),
-        );
-        await watcher.ready;
-        return { watcher, clients };
-      })();
-      entries.set(repo.id, entryP);
+  async function subscribe(repo: RepoInfo, res: http.ServerResponse) {
+    try {
+      const subscription = subscriptions.subscribe(repo.path, () => {
+        if (res.headersSent && !res.destroyed) res.write('event: changed\ndata: {}\n\n');
+      });
+      res.once('close', subscription.release);
+      await subscription.ready;
+    } catch {
+      throw new HttpError(503, 'Could not watch the repository', 'watch_unavailable');
     }
-    const entry = await entryP;
+    if (res.destroyed) return;
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
     res.write(': connected\n\n');
-    entry.clients.add(res);
     const keepAlive = setInterval(() => res.write(': ping\n\n'), 25000);
-    req.on('close', () => {
-      clearInterval(keepAlive);
-      entry.clients.delete(res);
-      if (entry.clients.size === 0 && entries.get(repo.id) === entryP) {
-        entries.delete(repo.id);
-        void entry.watcher.close();
-      }
-    });
+    res.once('close', () => clearInterval(keepAlive));
   }
 
   // --- helpers ---
@@ -98,28 +76,35 @@ export function createApp(opts: { dataDir: string; webDir?: string }) {
     res.end(JSON.stringify(body));
   };
 
-  async function readBody(req: http.IncomingMessage): Promise<any> {
+  async function readBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
     const chunks: Buffer[] = [];
-    for await (const c of req) chunks.push(c as Buffer);
+    for await (const chunk of req) chunks.push(chunk as Buffer);
     if (!chunks.length) return {};
+
+    let value: unknown;
     try {
-      return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     } catch {
       throw new HttpError(400, 'Invalid JSON body');
     }
+    if (!isRecord(value)) throw new HttpError(400, 'Expected a JSON object');
+    return value;
   }
 
-  async function keyFor(repo: Repo, url: URL): Promise<StoreKey> {
-    const mode = url.searchParams.get('mode') === 'branch' ? 'branch' : 'uncommitted';
+  function queryFor(url: URL): Query {
+    const mode = url.searchParams.get('mode') ?? 'uncommitted';
     const base = url.searchParams.get('base') ?? undefined;
-    return { mode, base, branch: mode === 'branch' ? await currentBranch(repo.path) : undefined };
+    if (mode === 'uncommitted') return { mode };
+    if (mode !== 'branch') throw new HttpError(400, 'Unknown review mode');
+    if (!base) throw new HttpError(400, 'A base branch is required in branch mode');
+    return { mode, base };
   }
 
   async function serveStatic(pathname: string, res: http.ServerResponse) {
     const root = resolve(webDir);
     let file = resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname));
     const isFile = (p: string) => existsSync(p) && statSync(p).isFile();
-    if (!file.startsWith(root) || !isFile(file)) file = join(root, 'index.html');
+    if (!(file === root || file.startsWith(root + sep)) || !isFile(file)) file = join(root, 'index.html');
     if (!isFile(file)) {
       res.writeHead(404, { 'content-type': 'text/plain' });
       return res.end('UI not built yet: run `npm run build` in the reviewer folder.');
@@ -137,104 +122,99 @@ export function createApp(opts: { dataDir: string; webDir?: string }) {
     // (DNS rebinding, or a cross-site POST). Only our own page, opened on this address, may talk to it.
     const port = (server.address() as AddressInfo).port;
     if (![`127.0.0.1:${port}`, `localhost:${port}`].includes(req.headers.host ?? ''))
-      throw new HttpError(403, 'Forbidden host');
+      throw new HttpError(403, 'Forbidden host', 'forbidden');
     const origin = req.headers.origin;
     if (origin && ![`http://127.0.0.1:${port}`, `http://localhost:${port}`].includes(origin))
-      throw new HttpError(403, 'Forbidden origin');
+      throw new HttpError(403, 'Forbidden origin', 'forbidden');
     if (['POST', 'PATCH', 'PUT'].includes(method) && !/^application\/json\b/i.test(req.headers['content-type'] ?? ''))
-      throw new HttpError(415, 'Content-Type must be application/json');
+      throw new HttpError(415, 'Content-Type must be application/json', 'unsupported_media_type');
 
     if (!pathname.startsWith('/api/')) return serveStatic(pathname, res);
 
     if (pathname === '/api/repos') {
-      if (method === 'GET') return send(res, 200, [...repos.values()]);
+      if (method === 'GET') return send(res, 200, registry.list());
       if (method === 'POST') {
         const { path } = await readBody(req);
         if (typeof path !== 'string' || !path) throw new HttpError(400, 'A repository path is required');
-        return send(res, 200, { id: await registerRepo(path) });
+        return send(res, 200, { id: await registry.register(path) });
       }
     }
 
     const m = /^\/api\/repos\/([^/]+)\/(.+)$/.exec(pathname);
-    if (!m) throw new HttpError(404, 'Not found');
-    const repo = repos.get(m[1]);
-    if (!repo) throw new HttpError(404, `Unknown repo "${m[1]}"`);
+    if (!m) throw new HttpError(404, 'Not found', 'not_found');
+    const repo = registry.get(m[1]);
+    if (!repo) throw new HttpError(404, `Unknown repo "${m[1]}"`, 'not_found');
     const rest = m[2];
 
-    if (rest === 'events' && method === 'GET') return subscribe(repo, req, res);
-    if (rest === 'branches' && method === 'GET') return send(res, 200, await listBranches(repo.path));
+    if (rest === 'events' && method === 'GET') return subscribe(repo, res);
+    if (rest === 'branches' && method === 'GET') return send(res, 200, await reviews.listBranches(repo.path));
 
-    if (rest === 'diff' && method === 'GET') {
-      const key = await keyFor(repo, url);
-      const raw = await getRawDiff(repo.path, key.mode, key.base);
-      const files = parseDiff(raw);
-      await store.pruneViewed(repo.path, key, files);
-      const data = await store.load(repo.path, key);
-      return send(res, 200, {
-        files,
-        comments: data.comments.map((c) => reanchor(c, files)),
-        viewed: data.viewed,
-        branch: await currentBranch(repo.path),
-      });
-    }
-
-    const key = await keyFor(repo, url);
+    const query = queryFor(url);
+    if (rest === 'diff' && method === 'GET') return send(res, 200, await reviews.readReview(repo.path, query));
     if (rest === 'comments' && method === 'POST') {
-      const b = await readBody(req);
-      if (!['line', 'file', 'overall'].includes(b.scope) || typeof b.text !== 'string')
-        throw new HttpError(400, 'A comment needs a scope and text');
-      return send(res, 200, await store.addComment(repo.path, key, { scope: b.scope, text: b.text, anchor: b.anchor, path: b.path }));
+      const input = decodeCommentInput(await readBody(req));
+      if (!input) throw new HttpError(400, 'Invalid comment scope, text or location');
+      return send(res, 200, await reviews.addComment(repo.path, query, input));
     }
     if (rest === 'comments/status' && method === 'POST') {
-      const { ids, status } = (await readBody(req) ?? {}) as { ids?: unknown; status?: unknown };
-      if (!Array.isArray(ids) || !ids.every((id: unknown) => typeof id === 'string') || !isCommentStatus(status))
+      const { ids, status } = await readBody(req);
+      if (!Array.isArray(ids) || !ids.every(isNonemptyString) || !isCommentStatus(status))
         throw new HttpError(400, 'ids and a valid status are required');
-      await store.changeComments(repo.path, key, ids, { type: statusActions[status] });
+      await reviews.changeComments(repo.path, query, ids, { type: statusActions[status] });
       return send(res, 200, { ok: true });
     }
-    const c = /^comments\/([^/]+)$/.exec(rest);
-    if (c && method === 'PATCH') {
-      const b = await readBody(req);
-      if (typeof b?.text !== 'string') throw new HttpError(400, 'A comment edit needs text');
-      const results = await store.changeComments(repo.path, key, [c[1]], { type: 'edit', text: b.text });
-      const result = results.get(c[1]);
+    const comment = /^comments\/([^/]+)$/.exec(rest);
+    if (comment && method === 'PATCH') {
+      const { text } = await readBody(req);
+      if (typeof text !== 'string') throw new HttpError(400, 'A comment edit needs text');
+      const results = await reviews.changeComments(repo.path, query, [comment[1]], { type: 'edit', text });
+      const result = results.get(comment[1]);
       return send(res, 200, result && 'comment' in result ? result.comment : null);
     }
-    if (c && method === 'DELETE') {
-      await store.changeComments(repo.path, key, [c[1]], { type: 'delete' });
+    if (comment && method === 'DELETE') {
+      await reviews.changeComments(repo.path, query, [comment[1]], { type: 'delete' });
       return send(res, 200, { ok: true });
     }
     if (rest === 'viewed' && method === 'POST') {
-      const b = await readBody(req);
-      if (typeof b.path !== 'string') throw new HttpError(400, 'path is required');
-      await store.setViewed(repo.path, key, b.path, b.hash ?? null);
+      const { path, hash } = await readBody(req);
+      if (!isNonemptyString(path) || (hash != null && !isNonemptyString(hash)))
+        throw new HttpError(400, 'A path and a valid hash are required');
+      await reviews.setViewed(repo.path, query, path, hash ?? null);
       return send(res, 200, { ok: true });
     }
-    throw new HttpError(404, 'Not found');
+    throw new HttpError(404, 'Not found', 'not_found');
   }
 
   const server = http.createServer((req, res) => {
     handle(req, res).catch((e: unknown) => {
+      if (res.destroyed) return;
       if (res.headersSent) return res.end();
-      if (e instanceof HttpError) return send(res, e.status, { error: e.message });
-      if (e instanceof ReviewerError) return send(res, 400, { error: e.message });
-      send(res, 500, { error: e instanceof Error ? e.message : String(e) });
+      const error = e instanceof Error ? e.message : String(e);
+      const reply = (status: number, code: string) => send(res, status, { error, code } satisfies ReviewErrorResponse);
+      if (e instanceof HttpError) return reply(e.status, e.code);
+      if (e instanceof ReviewStorageError) return reply(e.code === 'review_unsupported_version' ? 409 : 500, e.code);
+      if (e instanceof ReviewerError) return reply(400, 'git_error');
+      return reply(500, 'internal_error');
     });
   });
 
+  let closing: Promise<void> | undefined;
   return {
     server,
-    registerRepo,
+    registerRepo: registry.register,
     start: (port = 0) =>
       new Promise<number>((ok, fail) => {
         server.once('error', fail);
-        server.listen(port, '127.0.0.1', () => ok((server.address() as AddressInfo).port));
+        server.listen(port, '127.0.0.1', () => {
+          server.off('error', fail);
+          ok((server.address() as AddressInfo).port);
+        });
       }),
-    close: async () => {
-      for (const p of entries.values()) await (await p).watcher.close();
-      entries.clear();
+    close: () => closing ??= (async () => {
+      const closed = new Promise<void>((ok) => server.close(() => ok()));
       server.closeAllConnections();
-      await new Promise<void>((ok) => server.close(() => ok()));
-    },
+      await subscriptions.closeAll();
+      await closed;
+    })(),
   };
 }
