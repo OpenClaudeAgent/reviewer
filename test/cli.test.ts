@@ -2,9 +2,9 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import net from 'node:net';
 import { createServer } from 'node:http';
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { review, runCli } from '../src/server/cli';
+import { defaultDataDir, review, runCli } from '../src/server/cli';
 import { makeTmpRepo } from './helpers/tmpRepo';
 
 const closers: Array<() => Promise<void>> = [];
@@ -17,6 +17,11 @@ const dataDir = () => mkdtemp(join(tmpdir(), 'reviewer-cli-'));
 const base = { open: false };
 
 describe('review()', () => {
+  it('falls back to the standard data directory with no environment override', () => {
+    vi.stubEnv('REVIEWER_DATA_DIR', undefined);
+    expect(defaultDataDir()).toBe(join(homedir(), 'Library', 'Application Support', 'reviewer'));
+  });
+
   it('starts a server and writes server.json', async () => {
     const dir = await dataDir();
     const repo = await makeTmpRepo({ 'a.txt': 'x\n' });
@@ -72,6 +77,13 @@ describe('review()', () => {
       await active.close?.();
       await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  it('propagates bind errors other than an occupied port', async () => {
+    const dir = await dataDir();
+    const repo = await makeTmpRepo({ 'a.txt': 'one\n' });
+    await expect(review(repo.dir, { ...base, dataDir: dir, preferredPort: -1 })).rejects.toMatchObject({ code: 'ERR_SOCKET_BAD_PORT' });
+    await expect(readFile(join(dir, 'server.json'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('falls back to a free port when the preferred port is busy', async () => {
@@ -158,14 +170,15 @@ describe('the CLI entry point', () => {
   });
 
   it.each([
-    [{ error: 'Repository rejected' }, 'Repository rejected'],
-    [{}, 'Could not register the repository'],
-  ])('reports registration errors returned by an existing server', async (body, message) => {
+    [422, { error: 'Repository rejected' }, 'Repository rejected'],
+    [422, {}, 'Could not register the repository'],
+    [200, {}, 'Could not register the repository'],
+  ])('reports registration failures returned by an existing server (%s)', async (status, body, message) => {
     const dir = await dataDir();
     const server = createServer((request, response) => {
       response.setHeader('content-type', 'application/json');
       if (request.method === 'POST') {
-        response.statusCode = 422;
+        response.statusCode = status;
         response.end(JSON.stringify(body));
       } else {
         response.end('[]');
