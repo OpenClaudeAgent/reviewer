@@ -1,5 +1,5 @@
-import type { DiffResponse, ReviewErrorResponse } from '../../src/shared/review-contract';
-import type { Comment } from '../../src/shared/types';
+import type { DiffResponse, ReviewErrorResponse } from '../../src/contracts/http/review-contract';
+import type { Comment } from '../../src/domain/types';
 
 export const lineComment: Comment = {
   id: 'legacy-line',

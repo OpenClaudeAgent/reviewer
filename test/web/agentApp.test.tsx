@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
-import type { AgentReview } from '../../src/shared/agent-contract';
-import { createSession, type SessionClient } from '../../src/web/session';
+import type { AgentReview } from '../../src/contracts/http/agent-contract';
+import { createSession, type SessionClient } from '../../src/application/session';
 
 const api = vi.hoisted(() => ({ inspect: vi.fn(), send: vi.fn(), close: vi.fn() }));
-import { createBrowserSession } from '../../src/web/composition';
-import { App } from '../../src/web/App';
+import { createBrowserSession } from '../../src/bootstrap/browser';
+import { App } from '../../src/adapters/in/preact/App';
 
 afterEach(() => { cleanup(); sessionStorage.clear(); localStorage.clear(); history.replaceState(null, '', '/'); vi.clearAllMocks(); });
 function harness() {

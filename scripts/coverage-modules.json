@@ -2,64 +2,67 @@
   "comments": [
     "src/domain/comment.ts",
     "src/domain/anchor.ts",
-    "src/shared/prompt.ts",
-    "src/web/draft.ts",
-    "src/web/comment-visibility.ts",
-    "src/web/placement.ts",
-    "src/web/components/CommentBox.tsx",
-    "src/web/components/CommentThread.tsx",
-    "src/web/components/LineAction.tsx"
+    "src/domain/prompt.ts",
+    "src/application/draft.ts",
+    "src/adapters/in/preact/comment-visibility.ts",
+    "src/application/placement.ts",
+    "src/adapters/in/preact/components/CommentBox.tsx",
+    "src/adapters/in/preact/components/CommentThread.tsx",
+    "src/adapters/in/preact/components/LineAction.tsx"
   ],
   "diff": [
-    "src/server/git.ts",
-    "src/server/parse.ts",
-    "src/web/highlight.ts",
-    "src/web/pairLines.ts",
-    "src/web/components/DiffView.tsx",
-    "src/web/components/FileFrame.tsx",
-    "src/web/components/FileList.tsx",
-    "src/web/components/LazyBody.tsx",
-    "src/web/components/SplitFile.tsx",
-    "src/web/components/UnifiedFile.tsx",
-    "src/web/components/LineHint.tsx"
+    "src/adapters/out/git/git.ts",
+    "src/adapters/out/git/parse.ts",
+    "src/adapters/in/preact/highlight.ts",
+    "src/adapters/in/preact/pairLines.ts",
+    "src/adapters/in/preact/components/DiffView.tsx",
+    "src/adapters/in/preact/components/FileFrame.tsx",
+    "src/adapters/in/preact/components/FileList.tsx",
+    "src/adapters/in/preact/components/LazyBody.tsx",
+    "src/adapters/in/preact/components/SplitFile.tsx",
+    "src/adapters/in/preact/components/UnifiedFile.tsx",
+    "src/adapters/in/preact/components/LineHint.tsx"
   ],
-  "application": ["src/application/review.ts"],
+  "application": ["src/application/review.ts", "src/application/review-errors.ts"],
   "persistence": [
     "src/domain/viewed.ts",
-    "src/server/registry.ts",
-    "src/server/review-json.ts",
-    "src/server/store.ts"
+    "src/adapters/out/filesystem/registry.ts",
+    "src/adapters/out/filesystem/review-json.ts",
+    "src/adapters/out/filesystem/store.ts"
   ],
   "server": [
-    "src/server/app.ts",
-    "src/server/cli.ts",
-    "src/server/subscriptions.ts",
-    "src/server/watch.ts"
+    "src/bootstrap/server.ts",
+    "src/adapters/in/http/server.ts",
+    "src/adapters/in/cli/review-cli.ts",
+    "src/adapters/out/local/review-runtime.ts",
+    "src/bootstrap/cli.ts",
+    "src/adapters/in/http/subscriptions.ts",
+    "src/adapters/out/filesystem/watch.ts"
   ],
   "session": [
-    "src/web/App.tsx",
-    "src/web/api.ts",
-    "src/web/composition.ts",
-    "src/web/main.tsx",
-    "src/web/review-context.ts",
-    "src/web/session.ts",
-    "src/web/view-model.ts",
-    "src/web/components/Toolbar.tsx"
+    "src/adapters/in/preact/App.tsx",
+    "src/adapters/out/http/api.ts",
+    "src/bootstrap/browser.ts",
+    "src/bootstrap/browser-entry.tsx",
+    "src/adapters/in/preact/review-context.ts",
+    "src/application/session.ts",
+    "src/adapters/in/preact/view-model.ts",
+    "src/adapters/in/preact/components/Toolbar.tsx"
   ],
   "agentReview": [
     "src/application/agent-review.ts",
     "src/domain/agent-review.ts",
-    "src/server/agent-cli.ts",
-    "src/server/agent-client.ts",
-    "src/server/agent-daemon.ts",
-    "src/server/agent-json.ts",
-    "src/server/agent-routes.ts",
-    "src/server/agent-store.ts",
-    "src/shared/agent-contract.ts",
-    "src/shared/agent-value.ts",
-    "src/web/agent-client.ts"
+    "src/adapters/in/cli/agent-cli.ts",
+    "src/adapters/out/http/agent-cli-client.ts",
+    "src/bootstrap/agent-daemon.ts",
+    "src/adapters/out/filesystem/agent-json.ts",
+    "src/adapters/in/http/agent-routes.ts",
+    "src/adapters/out/filesystem/agent-store.ts",
+    "src/contracts/http/agent-contract.ts",
+    "src/contracts/http/agent-value.ts",
+    "src/adapters/out/http/agent-client.ts"
   ],
-  "theme": ["src/web/useTheme.ts"],
-  "httpContract": ["src/shared/review-value.ts", "src/web/review-response.ts"],
-  "sharedTypes": ["src/shared/types.ts", "src/shared/review-contract.ts"]
+  "theme": ["src/adapters/in/preact/useTheme.ts"],
+  "httpContract": ["src/contracts/review-value.ts", "src/contracts/http/review-response.ts"],
+  "sharedTypes": ["src/domain/types.ts", "src/contracts/http/review-contract.ts", "src/application/review-client.ts", "src/application/review-model.ts", "src/application/review-launch.ts"]
 }

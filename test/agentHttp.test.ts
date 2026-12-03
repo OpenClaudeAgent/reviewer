@@ -2,9 +2,9 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
-import { createApp } from '../src/server/app';
-import { createAgentClient } from '../src/server/agent-client';
-import { createAgentCommand } from '../src/server/agent-cli';
+import { createApp } from '../src/bootstrap/server';
+import { createAgentClient } from '../src/adapters/out/http/agent-cli-client';
+import { createAgentCommand } from '../src/adapters/in/cli/agent-cli';
 import { makeTmpRepo } from './helpers/tmpRepo';
 
 it('enforces the authenticated agent protocol and keeps reviewer mutations attached to their review', async () => {
@@ -93,24 +93,24 @@ it('enforces the authenticated agent protocol and keeps reviewer mutations attac
     const stdout = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const stderr = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
-      await createAgentCommand(dataDir).parseAsync(['join', repo.dir], { from: 'user' });
+      await createAgentCommand(client).parseAsync(['join', repo.dir], { from: 'user' });
       expect(JSON.parse(stdout.mock.calls.at(-1)?.[0])).toMatchObject({ kind: 'joined', reviewId: expect.any(String) });
       const replyFile = join(dataDir, 'input.json');
       await writeFile(replyFile, JSON.stringify([reply]));
-      await createAgentCommand(dataDir).parseAsync([
+      await createAgentCommand(client).parseAsync([
         'submit', reviewId, '--batch', publication.batchId, '--replies', replyFile,
       ], { from: 'user' });
       expect(JSON.parse(stdout.mock.calls.at(-1)?.[0])).toEqual(submitted);
       await writeFile(replyFile, '{}');
-      await expect(createAgentCommand(dataDir).parseAsync([
+      await expect(createAgentCommand(client).parseAsync([
         'submit', reviewId, '--batch', publication.batchId, '--replies', replyFile,
       ], { from: 'user' })).rejects.toThrow('must contain an array');
       await writeFile(replyFile, '[{}]');
-      await expect(createAgentCommand(dataDir).parseAsync([
+      await expect(createAgentCommand(client).parseAsync([
         'submit', reviewId, '--batch', publication.batchId, '--replies', replyFile,
       ], { from: 'user' })).rejects.toThrow('Each reply must provide');
       await request(`${protocol}/close`, 200, {});
-      await createAgentCommand(dataDir).parseAsync(['wait', reviewId], { from: 'user' });
+      await createAgentCommand(client).parseAsync(['wait', reviewId], { from: 'user' });
       expect(JSON.parse(stdout.mock.calls.at(-1)?.[0])).toEqual({ kind: 'closed', reviewId });
     } finally {
       stdout.mockRestore();

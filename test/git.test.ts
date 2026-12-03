@@ -3,7 +3,7 @@ import { stat, readFile, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeTmpRepo } from './helpers/tmpRepo';
-import { getRawDiff, listBranches, currentBranch, assertGitRepo, ReviewerError } from '../src/server/git';
+import { getRawDiff, listBranches, currentBranch, assertGitRepo, ReviewerError } from '../src/adapters/out/git/git';
 
 describe('getRawDiff', () => {
   it('uncommitted diff includes modified and staged files', async () => {

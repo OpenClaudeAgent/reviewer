@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeReview, encodeReview } from '../src/server/review-json';
+import { decodeReview, encodeReview } from '../src/adapters/out/filesystem/review-json';
 import { legacyReview } from './helpers/savedReview';
 
 describe('review JSON translation', () => {
@@ -17,7 +17,7 @@ describe('review JSON translation', () => {
 
   it.each([
     { scope: 'other' }, { text: null }, { id: '' }, { status: 'other' }, { outdated: 0 },
-    { createdAt: '' }, { createdAt: 'yesterday' }, { anchor: undefined }, { anchor: {} }, { path: 'extra' },
+    { createdAt: '' }, { createdAt: 'yesterday' }, { anchor: null }, { anchor: {} }, { path: 'extra' },
     { anchor: { path: '', side: 'new', startLine: 1, endLine: 1, code: ['x'] } },
     { anchor: { path: 'a', side: 'left', startLine: 1, endLine: 1, code: ['x'] } },
     { anchor: { path: 'a', side: 'new', startLine: '1', endLine: 1, code: ['x'] } },

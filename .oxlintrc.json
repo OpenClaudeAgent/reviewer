@@ -11,8 +11,7 @@
   "overrides": [
     {
       "files": [
-        "src/domain/**",
-        "src/application/**"
+        "src/domain/**"
       ],
       "rules": {
         "no-restricted-imports": [
@@ -21,16 +20,16 @@
             "patterns": [
               {
                 "group": [
-                  "**/app",
-                  "**/app.*",
-                  "app",
-                  "app.*",
-                  "**/server",
-                  "**/server/**",
-                  "**/web",
-                  "**/web/**"
+                  "**/adapters",
+                  "**/adapters/**",
+                  "**/contracts",
+                  "**/contracts/**",
+                  "**/bootstrap",
+                  "**/bootstrap/**",
+                  "**/application",
+                  "**/application/**"
                 ],
-                "message": "Domain and application modules must not depend on server or web adapters."
+                "message": "Domain modules must not depend on application or outer modules."
               },
               {
                 "message": "Domain and application code must be independent of Node and UI frameworks.",
@@ -43,11 +42,39 @@
     },
     {
       "files": [
-        "src/web/**/*.tsx",
-        "src/web/components/**",
-        "src/web/session.ts",
-        "src/web/review-context.ts",
-        "src/web/view-model.ts"
+        "src/application/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/adapters",
+                  "**/adapters/**",
+                  "**/contracts",
+                  "**/contracts/**",
+                  "**/bootstrap",
+                  "**/bootstrap/**"
+                ],
+                "message": "Inner modules must not depend on adapters, contracts, or bootstrap modules."
+              },
+              {
+                "message": "Domain and application code must be independent of Node and UI frameworks.",
+                "regex": "^(node:|(?:preact|react|fs|http|https|net|child_process|os|path|crypto|stream|timers|worker_threads)(?:/|$))"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/adapters/in/preact/**/*.tsx",
+        "src/adapters/in/preact/components/**",
+        "src/adapters/in/preact/review-context.ts",
+        "src/adapters/in/preact/view-model.ts"
       ],
       "rules": {
         "no-restricted-imports": [

@@ -8,7 +8,7 @@
   },
   "scripts": {
     "test": "vitest run",
-    "dev": "tsx src/server/cli.ts",
+    "dev": "tsx src/bootstrap/cli.ts",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint --type-aware src test vite.config.ts vitest.config.ts e2e playwright.config.ts",

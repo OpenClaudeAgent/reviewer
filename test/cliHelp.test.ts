@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, it, vi } from 'vitest';
-import { review, runCli } from '../src/server/cli';
+import { review, runCli } from '../src/bootstrap/cli';
 import { makeTmpRepo } from './helpers/tmpRepo';
 
 const shell = promisify(execFile);

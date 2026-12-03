@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { createAgentReviews } from '../src/application/agent-review';
-import { createAgentRoutes } from '../src/server/agent-routes';
-import { writePrivateFile } from '../src/server/agent-store';
+import { createAgentRoutes } from '../src/adapters/in/http/agent-routes';
+import { writePrivateFile } from '../src/adapters/out/filesystem/agent-store';
 
 function deferred() {
   let resolve!: () => void;

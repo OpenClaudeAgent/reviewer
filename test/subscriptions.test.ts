@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createSubscriptions } from '../src/server/subscriptions';
+import { createSubscriptions } from '../src/adapters/in/http/subscriptions';
 
 function deferred() {
   let resolve!: () => void;

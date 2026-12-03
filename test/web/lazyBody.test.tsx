@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from '@testing-library/preact';
 import { afterEach, expect, it, vi } from 'vitest';
-import { LazyBody } from '../../src/web/components/LazyBody';
+import { LazyBody } from '../../src/adapters/in/preact/components/LazyBody';
 
 afterEach(() => {
   cleanup();

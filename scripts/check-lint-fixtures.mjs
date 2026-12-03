@@ -4,14 +4,14 @@ import { join } from 'node:path';
 
 const fixtures = [
   {
-    folder: 'src/server',
+    folder: 'src/bootstrap',
     filename: 'promise.ts',
     diagnostic: 'typescript(no-floating-promises)',
     fault: 'async function run() {}\nrun();',
     control: 'export {};\nasync function run() {}\nawait run();',
   },
   {
-    folder: 'src/web',
+    folder: 'src/adapters/in/preact',
     filename: 'hooks.tsx',
     diagnostic: 'react-hooks(rules-of-hooks)',
     fault: `import { useState } from 'preact/hooks';
@@ -31,53 +31,102 @@ export function Component({ show }: { show: boolean }) {
     folder: 'src/domain',
     filename: 'import.ts',
     diagnostic: 'eslint(no-restricted-imports)',
-    fault: "import '../../server/app';",
-    control: "import type { Mode } from '../../shared/types';\nexport type { Mode };",
+    fault: "import '../../bootstrap/server';",
+    control: "import type { Mode } from '../types';\nexport type { Mode };",
   },
   {
     folder: 'src/application',
     filename: 'storage-adapter.ts',
     diagnostic: 'eslint(no-restricted-imports)',
-    fault: "import '../../server/store';",
+    fault: "import '../../adapters/out/filesystem/store';",
     control: "import type { ReviewStorage } from '../review';\nexport type { ReviewStorage };",
+  },
+  {
+    folder: 'src/domain',
+    filename: 'application-boundary.ts',
+    diagnostic: 'eslint(no-restricted-imports)',
+    fault: "import '../../application/review';",
+    control: "import type { Mode } from '../../domain/types';\nexport type { Mode };",
+  },
+  {
+    folder: 'src/domain',
+    filename: 'adapter-boundary.ts',
+    diagnostic: 'eslint(no-restricted-imports)',
+    fault: "import '../../adapters/out/filesystem/store';",
+    control: "import type { Mode } from '../../domain/types';\nexport type { Mode };",
+  },
+  {
+    folder: 'src/domain',
+    filename: 'contract-boundary.ts',
+    diagnostic: 'eslint(no-restricted-imports)',
+    fault: "import '../../contracts/http/review-contract';",
+    control: "import type { Mode } from '../../domain/types';\nexport type { Mode };",
+  },
+  {
+    folder: 'src/application',
+    filename: 'contract-boundary.ts',
+    diagnostic: 'eslint(no-restricted-imports)',
+    fault: "import '../../contracts/http/review-contract';",
+    control: "import type { Mode } from '../../domain/types';\nexport type { Mode };",
+  },
+  {
+    folder: 'src/application',
+    filename: 'bootstrap-boundary.ts',
+    diagnostic: 'eslint(no-restricted-imports)',
+    fault: "import '../../bootstrap/server';",
+    control: "import type { Mode } from '../../domain/types';\nexport type { Mode };",
+  },
+  {
+    folder: 'src/domain',
+    filename: 'draft-boundary.ts',
+    diagnostic: 'eslint(no-restricted-imports)',
+    fault: "import '../../application/draft';",
+    control: "import type { AgentReview } from '../agent-review';\nexport type { AgentReview };",
+  },
+  {
+    folder: 'src/application',
+    filename: 'agent-boundary.ts',
+    diagnostic: 'eslint(no-restricted-imports)',
+    fault: "import '../../adapters/out/http/agent-client';",
+    control: "import type { AgentReview } from '../../domain/agent-review';\nexport type { AgentReview };",
   },
   {
     folder: 'src/domain',
     filename: 'platform-storage.ts',
     diagnostic: 'eslint(no-restricted-imports)',
     fault: "import 'node:fs/promises';",
-    control: "import type { Mode } from '../../shared/types';\nexport type { Mode };",
+    control: "import type { Mode } from '../types';\nexport type { Mode };",
   },
   {
     folder: 'src/domain',
     filename: 'framework.ts',
     diagnostic: 'eslint(no-restricted-imports)',
     fault: "import 'preact';",
-    control: "import type { Comment } from '../../shared/types';\nexport type { Comment };",
+    control: "import type { Comment } from '../types';\nexport type { Comment };",
   },
   {
-    folder: 'src/web/components',
+    folder: 'src/adapters/in/preact/components',
     filename: 'network-import.tsx',
     diagnostic: 'eslint(no-restricted-imports)',
-    fault: "import { api } from '../../api';\nexport const load = api.repos;",
-    control: "import type { RepoInfo } from '../../../shared/review-contract';\nexport type { RepoInfo };",
+    fault: "import { api } from '../../../../out/http/api';\nexport const load = api.repos;",
+    control: "import type { RepoInfo } from '../../../../../contracts/http/review-contract';\nexport type { RepoInfo };",
   },
   {
-    folder: 'src/web/components',
+    folder: 'src/adapters/in/preact/components',
     filename: 'agent-client-import.tsx',
     diagnostic: 'eslint(no-restricted-imports)',
-    fault: "import { createAgentClient } from '../../agent-client';\nexport { createAgentClient };",
-    control: "import type { AgentReview } from '../../../shared/agent-contract';\nexport type { AgentReview };",
+    fault: "import { createAgentClient } from '../../../../out/http/agent-client';\nexport { createAgentClient };",
+    control: "import type { AgentReview } from '../../../../../contracts/http/agent-contract';\nexport type { AgentReview };",
   },
   {
-    folder: 'src/web/components',
+    folder: 'src/adapters/in/preact/components',
     filename: 'network-fetch.tsx',
     diagnostic: 'eslint(no-restricted-globals)',
     fault: "export const load = () => fetch('/api/repos');",
     control: "export const load = (read: () => Promise<unknown>) => read();",
   },
   {
-    folder: 'src/web/components',
+    folder: 'src/adapters/in/preact/components',
     filename: 'network-events.tsx',
     diagnostic: 'eslint(no-restricted-globals)',
     fault: "export const subscribe = () => new window.EventSource('/api/repos/repo/events');",
@@ -118,7 +167,7 @@ for (const { folder, filename, diagnostic, fault, control } of fixtures) {
 }
 
 // The composition root is the one web entry point allowed to assemble both clients.
-const entry = spawnSync('oxlint', ['--type-aware', '--format', 'json', 'src/web/composition.ts'], { encoding: 'utf8' });
+const entry = spawnSync('oxlint', ['--type-aware', '--format', 'json', 'src/bootstrap/browser.ts'], { encoding: 'utf8' });
 if (entry.error) throw entry.error;
 const entryErrors = JSON.parse(entry.stdout).diagnostics.filter(({ severity }) => severity === 'error');
 if (entry.status !== 0 || entryErrors.length) throw new Error(`Composition root rejected: ${entry.stdout}${entry.stderr}`);

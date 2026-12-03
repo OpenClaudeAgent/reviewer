@@ -3,8 +3,8 @@ import http from 'node:http';
 import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createApp } from '../src/server/app';
-import { ReviewStorageError } from '../src/server/review-json';
+import { createApp } from '../src/bootstrap/server';
+import { ReviewStorageError } from '../src/adapters/out/filesystem/review-json';
 import { legacyReview, saveReview } from './helpers/savedReview';
 import { diffResponse, lineComment, unsupportedReview } from './fixtures/review-http';
 import { makeTmpRepo } from './helpers/tmpRepo';
@@ -184,6 +184,29 @@ describe('app', () => {
     expect(JSON.parse(await readFile(pathname, 'utf8'))).toEqual({ version: 1, comments: [expected], viewed: {} });
   });
 
+  it('loads and updates a legacy line comment whose original editor removed its anchor', async () => {
+    const s = await setup();
+    const url = `/api/repos/${s.id}`;
+    const original = JSON.parse(await legacyReview()).comments[0];
+    const comment = { ...original, anchor: undefined, text: 'Edited by the previous reviewer' };
+    const sibling = { ...original, id: 'sibling', scope: 'overall', anchor: undefined, text: 'Keep this comment' };
+    const raw = JSON.stringify({ comments: [comment, sibling], viewed: {} });
+    const saved = JSON.parse(raw);
+    const pathname = await saveReview(s.dataDir, s.repo.dir, raw);
+    const first = await s.api(`${url}/diff`);
+    expect(first.status).toBe(200);
+    expect(first.body.comments).toEqual(saved.comments);
+    expect(await readFile(pathname, 'utf8')).toBe(raw);
+
+    const text = 'Updated without a line location';
+    const result = await s.post(`${url}/comments/${comment.id}`, { text }, 'PATCH');
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({ ...saved.comments[0], text });
+    const comments = [result.body, saved.comments[1]];
+    expect((await s.api(`${url}/diff`)).body.comments).toEqual(comments);
+    expect(JSON.parse(await readFile(pathname, 'utf8'))).toEqual({ version: 1, comments, viewed: {} });
+  });
+
   it.each([
     ['{', 500, 'review_invalid'],
     ['{"version":2}', 409, 'review_unsupported_version'],
@@ -216,6 +239,7 @@ describe('app', () => {
     expect(await s.post(`${url}/comments`, null)).toEqual(invalid);
     expect(await s.post(`${url}/comments`, { scope: 'file', text: 'missing path' })).toEqual(invalid);
     expect(await s.post(`${url}/comments`, { scope: 'line', text: 'missing anchor' })).toEqual(invalid);
+    expect(await s.post(`${url}/comments`, { scope: 'line', text: 'partial anchor', anchor: { path: 'a.txt' } })).toEqual(invalid);
     expect(await s.post(`${url}/comments/status`, { ids: false, status: 'sent' })).toEqual(invalid);
     expect(await s.post(`${url}/comments/status`, { ids: [0], status: 'sent' })).toEqual(invalid);
     expect(await s.post(`${url}/comments/status`, { ids: ['legacy-line'], status: 'toString' })).toEqual(invalid);

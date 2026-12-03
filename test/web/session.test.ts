@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createSession } from '../../src/web/session';
-import type { DiffResponse } from '../../src/shared/review-contract';
+import { createSession } from '../../src/application/session';
+import type { DiffResponse } from '../../src/contracts/http/review-contract';
 
 const snapshot = (branch: string): DiffResponse => ({ branch, files: [], comments: [], viewed: {} });
 function deferred<T>() {
@@ -394,7 +394,7 @@ describe('review session', () => {
 
   it('ignores stale agent inspections, rejects duplicate sends, and stops work on dispose', async () => {
     const { client } = setup();
-    const stale = deferred<import('../../src/shared/agent-contract').AgentReview>();
+    const stale = deferred<import('../../src/contracts/http/agent-contract').AgentReview>();
     const sending = deferred<{ batchId: string; revisionId: string }>();
     const before = { id: 'review', repoId: 'a', closed: false, activeBatchId: null, revisions: [], replies: [] };
     const agent = { inspect: vi.fn().mockReturnValueOnce(stale.promise).mockResolvedValue({ ...before, activeBatchId: 'batch' }), send: vi.fn().mockReturnValue(sending.promise), close: vi.fn() };

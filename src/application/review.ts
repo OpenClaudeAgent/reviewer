@@ -1,8 +1,8 @@
 import { reanchor } from '../domain/anchor';
 import { applyCommentCommand, createComment, type CommentCommand, type CommentInput, type CommentResult } from '../domain/comment';
 import { currentViewed } from '../domain/viewed';
-import type { Branches, Query } from '../shared/review-contract';
-import type { Comment, FileDiff } from '../shared/types';
+import type { Branches, Query } from './review-model';
+import type { Comment, FileDiff } from '../domain/types';
 
 export type ReviewKey = Query & { branch?: string };
 export type ReviewData = { comments: Comment[]; viewed: Record<string, string> };

@@ -1,11 +1,16 @@
 import {
   activeBatch, AgentReviewError, changeThread, publicReview, publishBatch, publishSubmission, requireOpen, sortedReplies,
-  type ReviewSession, type Revision,
+  type AgentFeedback, type AgentReplyInput, type ReviewSession, type Revision,
 } from '../domain/agent-review';
 import { currentViewed } from '../domain/viewed';
 import { createComment, type CommentCommand, type CommentInput } from '../domain/comment';
-import type { AgentReplyInput, AgentSubmission, AgentWait } from '../shared/agent-contract';
-import type { Comment, FileDiff } from '../shared/types';
+import type { Comment, FileDiff } from '../domain/types';
+
+export type AgentWait =
+  | { kind: 'batch'; reviewId: string; batch: AgentFeedback }
+  | { kind: 'closed'; reviewId: string }
+  | { kind: 'pending' };
+export type AgentSubmission = { kind: 'submitted'; reviewId: string; batchId: string; revisionId: string };
 
 export type AgentReviewStorage = {
   load(id: string): Promise<ReviewSession | undefined>;

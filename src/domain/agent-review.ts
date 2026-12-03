@@ -1,6 +1,27 @@
 import { applyCommentCommand, type CommentCommand } from './comment';
-import type { AgentFeedback, AgentReply, AgentReplyInput, AgentReview, AgentRevision } from '../shared/agent-contract';
-import type { Comment } from '../shared/types';
+import type { Comment } from './types';
+
+export type AgentReplyInput = { commentId: string; text: string };
+export type AgentReply = AgentReplyInput & {
+  id: string;
+  batchId: string;
+  revisionId: string;
+  author: 'agent';
+};
+export type AgentRevision = { id: string; branch: string; capturedAt: string };
+export type AgentFeedback = {
+  id: string;
+  revisionId: string;
+  comments: Comment[];
+};
+export type AgentReview = {
+  id: string;
+  repoId: string;
+  closed: boolean;
+  activeBatchId: string | null;
+  revisions: AgentRevision[];
+  replies: AgentReply[];
+};
 
 export type Revision = AgentRevision & { patch: string };
 type Submission = { revisionId: string; replies: AgentReplyInput[] };

@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { Comment, FileDiff } from '../../src/shared/types';
-import { DiffView } from '../../src/web/components/DiffView';
-import { FileList } from '../../src/web/components/FileList';
-import { ReviewContext, type ReviewCtx } from '../../src/web/review-context';
+import type { Comment, FileDiff } from '../../src/domain/types';
+import { DiffView } from '../../src/adapters/in/preact/components/DiffView';
+import { FileList } from '../../src/adapters/in/preact/components/FileList';
+import { ReviewContext, type ReviewCtx } from '../../src/adapters/in/preact/review-context';
 
 afterEach(cleanup);
 

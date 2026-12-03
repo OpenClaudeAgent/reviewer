@@ -1,4 +1,4 @@
-import type { Comment, FileDiff } from '../shared/types';
+import type { Comment, FileDiff } from './types';
 
 type Row = { no: number; text: string };
 

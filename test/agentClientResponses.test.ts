@@ -5,7 +5,8 @@ import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { createAgentClient } from '../src/server/agent-client';
+import { createAgentClient } from '../src/adapters/out/http/agent-cli-client';
+import { lineComment } from './fixtures/review-http';
 
 it('refuses wrong-review response identities before writing bindings or feedback', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'reviewer-agent-response-'));
@@ -39,6 +40,11 @@ it('refuses wrong-review response identities before writing bindings or feedback
     await expect(client.join('/repo')).resolves.toEqual(result);
 
     result = { kind: 'batch', reviewId: id, batch: { id: '../unrelated', revisionId: randomUUID(), comments: [] } };
+    await expect(client.wait(id, new AbortController().signal)).rejects.toThrow('invalid agent response');
+    result = {
+      kind: 'batch', reviewId: id,
+      batch: { id: batch, revisionId: randomUUID(), comments: [{ ...lineComment, anchor: undefined }] },
+    };
     await expect(client.wait(id, new AbortController().signal)).rejects.toThrow('invalid agent response');
     result = { kind: 'batch', reviewId: randomUUID(), batch: { id: batch, revisionId: randomUUID(), comments: [] } };
     await expect(client.wait(id, new AbortController().signal)).rejects.toThrow('different review');

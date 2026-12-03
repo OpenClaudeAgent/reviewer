@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createReviewUseCases, type ReviewData, type ReviewGit, type ReviewKey, type ReviewStorage } from '../src/application/review';
-import type { Anchor, FileDiff } from '../src/shared/types';
+import type { Anchor, FileDiff } from '../src/domain/types';
 
 const file: FileDiff = {
   path: 'a.txt', status: 'modified', hash: 'current', added: 1, removed: 0, collapsedByDefault: false,

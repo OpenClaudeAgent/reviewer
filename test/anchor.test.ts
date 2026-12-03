@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { reanchor } from '../src/domain/anchor';
-import type { Comment, FileDiff, Line } from '../src/shared/types';
+import type { Comment, FileDiff, Line } from '../src/domain/types';
 
 function file(path: string, lines: Line[]): FileDiff {
   return {

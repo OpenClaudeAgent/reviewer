@@ -1,4 +1,4 @@
-import type { FileDiff } from '../shared/types';
+import type { FileDiff } from './types';
 
 export function currentViewed(viewed: Record<string, string>, files: FileDiff[]): Record<string, string> {
   const hashes = new Map(files.map((file) => [file.path, file.hash]));

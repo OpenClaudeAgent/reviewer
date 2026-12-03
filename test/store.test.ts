@@ -3,8 +3,8 @@ import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type { ReviewData, ReviewStorage } from '../src/application/review';
-import { createStore, storeKey } from '../src/server/store';
-import { decodeReview } from '../src/server/review-json';
+import { createStore, storeKey } from '../src/adapters/out/filesystem/store';
+import { decodeReview } from '../src/adapters/out/filesystem/review-json';
 import { legacyReview, saveReview } from './helpers/savedReview';
 
 const key = { mode: 'uncommitted' as const };

@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createApp } from '../src/server/app';
+import { createApp } from '../src/bootstrap/server';
 
 const closers: Array<() => Promise<void>> = [];
 afterEach(async () => {

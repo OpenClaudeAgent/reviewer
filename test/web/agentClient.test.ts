@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { createAgentClient } from '../../src/web/agent-client';
-import { api, subscribe } from '../../src/web/api';
+import { createAgentClient } from '../../src/adapters/out/http/agent-client';
+import { api, subscribe } from '../../src/adapters/out/http/api';
 const base = { ...api, subscribe };
 afterEach(() => vi.unstubAllGlobals());
 it('isolates reviewer mutations with the review id and bearer token', async () => {

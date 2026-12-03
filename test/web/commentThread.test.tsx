@@ -2,9 +2,9 @@
 import { useState } from 'preact/hooks';
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/preact';
-import type { Comment } from '../../src/shared/types';
-import { CommentThread } from '../../src/web/components/CommentThread';
-import { ReviewContext, type ReviewCtx } from '../../src/web/review-context';
+import type { Comment } from '../../src/domain/types';
+import { CommentThread } from '../../src/adapters/in/preact/components/CommentThread';
+import { ReviewContext, type ReviewCtx } from '../../src/adapters/in/preact/review-context';
 
 afterEach(cleanup);
 

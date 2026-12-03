@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { createAgentReviews } from '../src/application/agent-review';
 import type { ReviewSession } from '../src/domain/agent-review';
-import type { Comment, FileDiff } from '../src/shared/types';
+import type { Comment, FileDiff } from '../src/domain/types';
 
 function harness({ waitMs = 1_000 }: { waitMs?: number | null } = {}) {
   const data = new Map<string, ReviewSession>();
@@ -42,6 +42,7 @@ it('replays one immutable batch across restart and an identical submission witho
   setup.setPatch('reviewed patch');
   const publication = await first.send(reviewId, reviewerToken, [a.id, b.id]);
   expect(await first.send(reviewId, reviewerToken, [b.id, a.id, b.id])).toEqual(publication);
+  expect(await first.send(reviewId, reviewerToken, [a.id, b.id])).toEqual(publication);
   await expect(first.send(reviewId, reviewerToken, [a.id])).rejects.toMatchObject({ kind: 'conflict' });
   expect(setup.capture).toHaveBeenCalledTimes(2);
   setup.setPatch('new checkout');
@@ -349,12 +350,18 @@ it('queues concurrent changes to one review while permitting changes to a differ
   const first = await service.join('first', '/first');
   const second = await service.join('second', '/second');
   const save = setup.save.getMockImplementation()!;
-  let releaseSave!: () => void;
-  const blocked = new Promise<void>(resolve => { releaseSave = resolve; });
+  let releaseFirstSave!: () => void;
+  let releaseSecondSave!: () => void;
+  const firstSave = new Promise<void>(resolve => { releaseFirstSave = resolve; });
+  const secondSave = new Promise<void>(resolve => { releaseSecondSave = resolve; });
   const saving = vi.fn();
-  setup.save.mockImplementationOnce(async review => {
-    saving(review.id);
-    await blocked;
+  setup.save.mockImplementation(async review => {
+    if (review.id === first.reviewId) {
+      const latest = review.comments.at(-1)?.text;
+      saving(latest);
+      if (latest === 'First update') await firstSave;
+      if (latest === 'Second update') await secondSave;
+    }
     await save(review);
   });
   const add = (review: typeof first, text: string) =>
@@ -365,25 +372,43 @@ it('queues concurrent changes to one review while permitting changes to a differ
   try {
     await vi.waitFor(() => {
       expect(firstSettled).not.toHaveBeenCalled();
-      expect(saving).toHaveBeenCalledExactlyOnceWith(first.reviewId);
+      expect(saving).toHaveBeenCalledExactlyOnceWith('First update');
     });
     const b = add(first, 'Second update');
-    const both = Promise.all([a, b]);
-    const bothSettled = vi.fn();
-    void both.then(bothSettled, bothSettled);
+    const secondSettled = vi.fn();
+    void b.then(secondSettled, secondSettled);
     const independent = vi.fn();
     void add(second, 'Independent').then(independent, independent);
     await vi.waitFor(() => expect(independent).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ text: 'Independent', status: 'open' }),
     ));
     expect(setup.data.get(first.reviewId)?.comments).toEqual([]);
-    releaseSave();
-    await vi.waitFor(() => expect(bothSettled).toHaveBeenCalledExactlyOnceWith([
+    releaseFirstSave();
+    await vi.waitFor(() => {
+      expect(firstSettled).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: 'First update' }));
+      expect(saving).toHaveBeenLastCalledWith('Second update');
+      expect(secondSettled).not.toHaveBeenCalled();
+    });
+
+    const c = add(first, 'Third update');
+    const settled = vi.fn();
+    const updates = Promise.all([a, b, c]);
+    void updates.then(settled, settled);
+    const laterIndependent = vi.fn();
+    void add(second, 'Later independent').then(laterIndependent, laterIndependent);
+    await vi.waitFor(() => expect(laterIndependent).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ text: 'Later independent' }),
+    ));
+    expect(saving.mock.calls).toEqual([['First update'], ['Second update']]);
+    releaseSecondSave();
+    await vi.waitFor(() => expect(settled).toHaveBeenCalledExactlyOnceWith([
       expect.objectContaining({ text: 'First update', status: 'open' }),
       expect.objectContaining({ text: 'Second update', status: 'open' }),
+      expect.objectContaining({ text: 'Third update', status: 'open' }),
     ]));
-    expect((await service.snapshot(first.reviewId, first.reviewerToken)).comments).toEqual(await both);
+    expect((await service.snapshot(first.reviewId, first.reviewerToken)).comments).toEqual(await updates);
   } finally {
-    releaseSave();
+    releaseFirstSave();
+    releaseSecondSave();
   }
 });

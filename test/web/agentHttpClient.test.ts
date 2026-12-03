@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
-import { createAgentClient } from '../../src/web/agent-client';
-import { api, subscribe } from '../../src/web/api';
+import { createAgentClient } from '../../src/adapters/out/http/agent-client';
+import { api, subscribe } from '../../src/adapters/out/http/api';
+import { lineComment } from '../fixtures/review-http';
 const base = { ...api, subscribe };
 
 const review = randomUUID();
@@ -70,6 +71,18 @@ it('rejects wrong-review, malformed and structured error responses', async () =>
     await expect(action()).rejects.toThrow('invalid response');
   }
   await expect(agent.inspect()).rejects.toMatchObject({ message: 'Wrong token', status: 403, code: 'agent_review_forbidden' });
+});
+
+it('rejects legacy anchorless comments in agent review responses', async () => {
+  const comment = { ...lineComment, anchor: undefined };
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(Response.json({ branch: 'main', files: [], comments: [comment], viewed: {} }))
+    .mockResolvedValueOnce(Response.json(comment))
+    .mockResolvedValueOnce(Response.json(comment)));
+  const agent = createAgentClient(review, 'token', base);
+  await expect(agent.client.diff('repo', query)).rejects.toThrow('invalid response');
+  await expect(agent.client.editComment('repo', query, comment.id, comment.text)).rejects.toThrow('invalid response');
+  await expect(agent.client.addComment('repo', query, lineComment)).rejects.toThrow('invalid response');
 });
 
 it('checks for agent-only updates between Git events and releases both subscriptions', () => {

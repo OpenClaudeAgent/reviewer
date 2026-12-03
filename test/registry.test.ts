@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { mkdtemp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createRegistry } from '../src/server/registry';
+import { createRegistry } from '../src/adapters/out/filesystem/registry';
 
 describe('repository registry', () => {
   it('persists the same repository identity across registration and restart', async () => {

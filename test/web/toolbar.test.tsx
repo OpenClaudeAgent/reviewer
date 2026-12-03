@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
-import { Toolbar } from '../../src/web/components/Toolbar';
+import { Toolbar } from '../../src/adapters/in/preact/components/Toolbar';
 afterEach(cleanup);
 it('switches repository and comparison, selects a base, adds a repository and refreshes', async () => {
   const onRepo = vi.fn(); const onQuery = vi.fn(); const onAddRepo = vi.fn(async () => {}); const onRefresh = vi.fn();

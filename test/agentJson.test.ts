@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import type { ReviewSession } from '../src/domain/agent-review';
-import type { Comment } from '../src/shared/types';
-import { decodeAgentReview } from '../src/server/agent-json';
-import { createAgentReviewStorage } from '../src/server/agent-store';
+import type { Comment } from '../src/domain/types';
+import { decodeAgentReview } from '../src/adapters/out/filesystem/agent-json';
+import { createAgentReviewStorage } from '../src/adapters/out/filesystem/agent-store';
 
 function fixture(): ReviewSession {
   const timestamp = '2026-01-01T00:00:00.000Z';
@@ -82,5 +82,67 @@ it('rejects unsupported schemas and inconsistent batch, reply and revision refer
   ]) {
     expect(() => decodeAgentReview(JSON.stringify({ version: 1, ...review, ...changed }), review.id))
       .toThrow('invalid format');
+  }
+});
+
+
+it('preserves invalid batch or reply history and loads a submitted batch followed by a pending batch', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'reviewer-agent-batch-history-'));
+  try {
+    const review = fixture();
+    const [submitted] = review.batches;
+    const newRevision = { ...review.revisions[0], id: randomUUID() };
+    const pendingComment: Comment = {
+      ...review.comments[0], id: randomUUID(), scope: 'line', status: 'open',
+      anchor: { path: 'file.txt', side: 'new', startLine: 1, endLine: 1, code: ['line'] },
+    };
+    const pending = {
+      id: randomUUID(), revisionId: newRevision.id, comments: [pendingComment],
+      versions: { [pendingComment.id]: 2 }, delivered: false,
+    };
+    const valid: ReviewSession = {
+      ...review, comments: [...review.comments, { ...pendingComment, status: 'sent' }],
+      versions: { ...review.versions, ...pending.versions },
+      batches: [submitted, pending], revisions: [...review.revisions, newRevision],
+    };
+    const store = createAgentReviewStorage(dataDir);
+    await store.save(valid);
+    expect(await store.load(review.id)).toEqual(valid);
+
+    const file = join(dataDir, 'agent-reviews', `${review.id}.json`);
+    const unrelatedId = randomUUID();
+    const reply = submitted.submission!.replies[0];
+    const corruptBatches = [
+      [{ ...submitted, submission: undefined }, pending],
+      [{ ...submitted, versions: {} }, pending],
+      [{ ...submitted, versions: { [unrelatedId]: 2 } }, pending],
+      [{ ...submitted, comments: [...submitted.comments, ...submitted.comments] }, pending],
+      [{ ...submitted, submission: { ...submitted.submission, replies: [{ ...reply, commentId: unrelatedId }] } }, pending],
+      [{ ...submitted, submission: { ...submitted.submission, replies: [reply, reply] } }, pending],
+    ];
+    const [published] = review.replies;
+    const corruptReplies = [
+      [],
+      [{ ...published, batchId: unrelatedId }],
+      [{ ...published, text: 'Does not match the submission' }],
+      [{ ...published, revisionId: submitted.revisionId }],
+      [{ ...published, commentId: unrelatedId }],
+      [published, { ...published, id: randomUUID() }],
+      [published, { ...published, id: randomUUID(), batchId: pending.id, commentId: pendingComment.id }],
+      [published, { ...published, batchId: pending.id, commentId: pendingComment.id }],
+    ];
+    for (const changed of [
+      ...corruptBatches.map(batches => ({ batches })),
+      ...corruptReplies.map(replies => ({ replies })),
+      { comments: valid.comments.map(comment => comment.id === pendingComment.id ? { ...comment, anchor: undefined } : comment) },
+      { batches: [submitted, { ...pending, comments: [{ ...pendingComment, anchor: undefined }] }] },
+    ]) {
+      const raw = JSON.stringify({ version: 1, ...valid, ...changed });
+      await writeFile(file, raw);
+      await expect(store.load(review.id)).rejects.toThrow('The original file was preserved.');
+      expect(await readFile(file, 'utf8')).toBe(raw);
+    }
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
   }
 });

@@ -2,8 +2,8 @@ import { mkdtemp, readFile, rm, writeFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
-import { createAgentClient } from '../src/server/agent-client';
-import { startAgentDaemon } from '../src/server/agent-daemon';
+import { createAgentClient } from '../src/adapters/out/http/agent-cli-client';
+import { startAgentDaemon } from '../src/bootstrap/agent-daemon';
 import { makeTmpRepo } from './helpers/tmpRepo';
 
 it('serializes concurrent in-process client startup and adopts one ready daemon', async () => {

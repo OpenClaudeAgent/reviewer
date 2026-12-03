@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { api, subscribe } from '../../src/web/api';
-import type { Query } from '../../src/shared/review-contract';
+import { api, subscribe } from '../../src/adapters/out/http/api';
+import type { Query } from '../../src/contracts/http/review-contract';
 import { diffResponse, lineComment, unsupportedReview } from '../fixtures/review-http';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -55,7 +55,7 @@ it.each<readonly [string, unknown]>([
   ['invalid branch', { ...diffResponse, branch: null }],
   ['non-array files', { ...diffResponse, files: {} }],
   ['non-array comments', { ...diffResponse, comments: {} }],
-  ['invalid comment', { ...diffResponse, comments: [{ ...lineComment, anchor: undefined }] }],
+  ['partial comment anchor', { ...diffResponse, comments: [{ ...lineComment, anchor: { path: 'a.txt' } }] }],
   ['non-record marks', { ...diffResponse, viewed: [] }],
   ['invalid mark', { ...diffResponse, viewed: { 'a.txt': 7 } }],
   ...[
@@ -94,6 +94,15 @@ it('accepts old and new line numbers together for context lines and optional ori
   };
   whenFetchReturns(Response.json(body));
   await expect(api.diff('repo', query)).resolves.toEqual(body);
+});
+
+it('accepts an anchorless legacy line comment in a classic diff and edit response', async () => {
+  const comment = { ...lineComment, anchor: undefined };
+  const body = { ...diffResponse, comments: [comment] };
+  whenFetchReturns(Response.json(body));
+  await expect(api.diff('repo', query)).resolves.toEqual(body);
+  whenFetchReturns(Response.json(comment));
+  await expect(api.editComment('repo', query, comment.id, comment.text)).resolves.toEqual(comment);
 });
 
 it('rejects an unreadable success response', async () => {
