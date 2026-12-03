@@ -8,7 +8,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('leaves an offscreen diff collapsed until an observed row approaches the viewport', () => {
+it('leaves an offscreen diff collapsed until an observed row approaches the viewport', async () => {
   const observe = vi.fn();
   const disconnect = vi.fn();
   let report!: (entries: Pick<IntersectionObserverEntry, 'isIntersecting'>[]) => void;
@@ -19,9 +19,9 @@ it('leaves an offscreen diff collapsed until an observed row approaches the view
   });
   render(<LazyBody><code>diff content</code></LazyBody>);
   expect(observe).toHaveBeenCalledWith(screen.getByText('Loading…'));
-  act(() => report([{ isIntersecting: false }]));
+  await act(() => report([{ isIntersecting: false }]));
   expect(screen.queryByText('diff content')).toBeNull();
-  act(() => report([{ isIntersecting: true }]));
+  await act(() => report([{ isIntersecting: true }]));
   expect(screen.getByText('diff content')).toBeTruthy();
   expect(disconnect).toHaveBeenCalled();
 });
