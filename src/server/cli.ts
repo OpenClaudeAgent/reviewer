@@ -80,8 +80,12 @@ export async function review(repoPath: string, opts: ReviewOptions = {}): Promis
   });
 }
 
-async function main() {
-  const args = process.argv.slice(2);
+type CliProcess = {
+  on(signal: 'SIGINT' | 'SIGTERM', listener: () => Promise<void>): void;
+  exit(code: number): void;
+};
+
+export async function runCli(args = process.argv.slice(2), cliProcess: CliProcess = process) {
   const target = args.find((a) => !a.startsWith('--')) ?? '.';
   try {
     const r = await review(target, { open: !args.includes('--no-open') });
@@ -90,18 +94,18 @@ async function main() {
     console.log('Press Ctrl-C to stop.');
     const stop = async () => {
       await r.close?.();
-      process.exit(0);
+      cliProcess.exit(0);
     };
-    process.on('SIGINT', stop);
-    process.on('SIGTERM', stop);
+    cliProcess.on('SIGINT', stop);
+    cliProcess.on('SIGTERM', stop);
   } catch (e) {
     console.error(`review: ${e instanceof Error ? e.message : String(e)}`);
-    process.exit(1);
+    cliProcess.exit(1);
   }
 }
 
 try {
-  if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) void main();
+  if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) void runCli();
 } catch {
   /* not run as a script */
 }
