@@ -122,6 +122,7 @@ describe('app', () => {
     const url = `/api/repos/${s.id}`;
     const anchor = { path: 'a.txt', side: 'new', startLine: 1, endLine: 1, code: ['two'] };
     const { body: comment } = await s.post(`${url}/comments`, { scope: 'line', text: 'before', anchor });
+    expect(comment).toMatchObject({ id: expect.any(String), scope: 'line', anchor });
     await s.post(`${url}/comments/status`, { ids: [comment.id], status: 'resolved' });
 
     const edited = await s.post(`${url}/comments/${comment.id}`, { text: 'after' }, 'PATCH');
