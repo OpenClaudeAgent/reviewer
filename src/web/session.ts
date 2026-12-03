@@ -1,12 +1,29 @@
 import type { CommentStatusAction } from '../domain/comment';
-import type { FileDiff } from '../shared/types';
+import type { Comment, FileDiff } from '../shared/types';
+import type { AgentReview } from '../shared/agent-contract';
 import { buildPrompt, commentsForPrompt } from '../shared/prompt';
-import { api, subscribe, type Branches, type DiffResponse, type NewComment, type Query, type RepoInfo } from './api';
+import type { Branches, DiffResponse, NewComment, Query, RepoInfo } from '../shared/review-contract';
 import { startDraft, type Draft } from './draft';
 import type { Side } from './placement';
 
-export type SessionClient = typeof api & { subscribe(repoId: string, onChange: () => void): () => void };
-export const liveClient: SessionClient = { ...api, subscribe };
+export type SessionClient = {
+  repos(): Promise<RepoInfo[]>;
+  addRepo(path: string): Promise<{ id: string }>;
+  branches(id: string): Promise<Branches>;
+  diff(id: string, query: Query): Promise<DiffResponse>;
+  addComment(id: string, query: Query, comment: NewComment): Promise<Comment>;
+  editComment(id: string, query: Query, commentId: string, text: string): Promise<Comment | null>;
+  deleteComment(id: string, query: Query, commentId: string): Promise<{ ok: true }>;
+  changeCommentStatus(id: string, query: Query, ids: string[], action: CommentStatusAction): Promise<{ ok: true }>;
+  setViewed(id: string, query: Query, path: string, hash: string | null): Promise<{ ok: true }>;
+  subscribe(id: string, onChange: () => void): () => void;
+};
+export type AgentPort = {
+  inspect(): Promise<AgentReview>;
+  send(ids: string[]): Promise<{ batchId: string; revisionId: string }>;
+  close(): Promise<{ closed: true }>;
+};
+export type SessionOptions = { agent?: AgentPort; bindingMissing?: boolean; preferred?: string | null; query?: Query };
 type TextDraft = { text: string };
 type Drafts = { line: Draft | null; lines: Record<string, Draft>; text: Record<string, TextDraft> };
 export type SessionState = {
@@ -20,12 +37,17 @@ export type SessionState = {
   draft: Draft | null;
   textDrafts: Record<string, TextDraft>;
   copyPending: string[] | null;
+  agentMode: boolean;
+  bindingMissing: boolean;
+  agent: AgentReview | null;
+  agentError: string | null;
+  agentBusy: boolean;
 };
 const keyFor = (id: string, q: Query, branch = '') =>
   JSON.stringify([id, q.mode, q.base ?? '', q.mode === 'branch' ? branch : '']);
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export function createSession(client: SessionClient = liveClient) {
+export function createSession(client: SessionClient, options: SessionOptions = {}) {
   let state: SessionState = {
     repos: [],
     repoId: null,
@@ -37,6 +59,11 @@ export function createSession(client: SessionClient = liveClient) {
     draft: null,
     textDrafts: {},
     copyPending: null,
+    agentMode: !!options.agent || !!options.bindingMissing,
+    bindingMissing: !!options.bindingMissing,
+    agent: null,
+    agentError: null,
+    agentBusy: false,
   };
   const listeners = new Set<() => void>();
   const drafts = new Map<string, Drafts>();
@@ -51,6 +78,9 @@ export function createSession(client: SessionClient = liveClient) {
   let eventScheduled = false;
   let stop = () => {};
   let disposed = false;
+  let agentTimer: ReturnType<typeof setInterval> | undefined;
+  let inspectSequence = 0;
+  let agentErrorKind: 'inspect' | 'action' | null = null;
   const publish = (patch: Partial<SessionState>) => {
     if (disposed) return;
     state = { ...state, ...patch };
@@ -178,6 +208,43 @@ export function createSession(client: SessionClient = liveClient) {
     return true;
   };
   const addComment = (comment: NewComment) => mutate((id, q) => client.addComment(id, q, comment));
+  const inspectAgent = async (): Promise<boolean> => {
+    if (!options.agent || disposed) return false;
+    const seq = ++inspectSequence;
+    try {
+      const agent = await options.agent.inspect();
+      if (disposed || seq !== inspectSequence) return false;
+      const clearError = agentErrorKind === 'inspect';
+      if (clearError) agentErrorKind = null;
+      publish({ agent, ...(clearError ? { agentError: null } : {}) });
+      return true;
+    } catch (error) {
+      if (!disposed && seq === inspectSequence) {
+        agentErrorKind = 'inspect';
+        publish({ agentError: message(error) });
+      }
+      return false;
+    }
+  };
+  const agentAction = async (action: () => Promise<unknown>) => {
+    if (!options.agent || disposed || state.agentBusy) return;
+    publish({ agentBusy: true });
+    try {
+      await action();
+      if (disposed) return;
+      const inspected = await inspectAgent();
+      await load();
+      if (inspected) {
+        agentErrorKind = null;
+        publish({ agentError: null });
+      }
+    } catch (error) {
+      agentErrorKind = 'action';
+      publish({ agentError: message(error) });
+    } finally {
+      publish({ agentBusy: false });
+    }
+  };
   return {
     getState: () => state,
     subscribe: (fn: () => void) => {
@@ -206,11 +273,17 @@ export function createSession(client: SessionClient = liveClient) {
     },
     dispose: () => {
       stop();
+      if (agentTimer) clearInterval(agentTimer);
       disposed = true;
       generation++;
       listeners.clear();
     },
-    initialize: async (preferred?: string | null, query: Query = { mode: 'uncommitted' }) => {
+    initialize: async (preferred: string | null | undefined = options.preferred, query: Query = options.query ?? { mode: 'uncommitted' }) => {
+      if (disposed || options.bindingMissing) return;
+      if (options.agent && !agentTimer) {
+        void inspectAgent();
+        agentTimer = setInterval(() => void inspectAgent(), 2000);
+      }
       try {
         const repos = await client.repos();
         if (disposed) return;
@@ -223,6 +296,8 @@ export function createSession(client: SessionClient = liveClient) {
     },
     activate,
     refresh: load,
+    sendToAgent: () => agentAction(() => options.agent!.send(commentsForPrompt(state.data?.comments ?? []).map((comment) => comment.id))),
+    closeAgentReview: () => agentAction(() => options.agent!.close()),
     addRepo: async (path: string) => {
       if (disposed) return;
       try {

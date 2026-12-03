@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createAgentClient } from '../../src/web/agent-client';
+import { api, subscribe } from '../../src/web/api';
+const base = { ...api, subscribe };
 
 const review = randomUUID();
 const batch = randomUUID();
@@ -32,7 +34,7 @@ it('decodes each review endpoint and uses the same authenticated context for all
     .mockResolvedValueOnce(Response.json({ ok: true }))
     .mockResolvedValueOnce(Response.json({ closed: true }));
   vi.stubGlobal('fetch', fetch);
-  const agent = createAgentClient(review, 'token');
+  const agent = createAgentClient(review, 'token', base);
   await expect(agent.inspect()).resolves.toEqual(state);
   await expect(agent.client.diff('a b', query)).resolves.toEqual(diff);
   await expect(agent.client.editComment('a b', query, 'i/d', 'updated')).resolves.toBeNull();
@@ -63,7 +65,7 @@ it('rejects wrong-review, malformed and structured error responses', async () =>
     .mockResolvedValueOnce(Response.json({ closed: false }))
     .mockResolvedValueOnce(Response.json({ batchId: 'bad', revisionId: revision }))
     .mockResolvedValueOnce(Response.json({ error: 'Wrong token', code: 'agent_review_forbidden' }, { status: 403 })));
-  const agent = createAgentClient(review, 'token');
+  const agent = createAgentClient(review, 'token', base);
   for (const action of [agent.inspect, agent.close, () => agent.send([id])]) {
     await expect(action()).rejects.toThrow('invalid response');
   }
@@ -80,7 +82,7 @@ it('checks for agent-only updates between Git events and releases both subscript
   }
   vi.stubGlobal('EventSource', Events);
   const onChange = vi.fn();
-  const agent = createAgentClient(review, 'token');
+  const agent = createAgentClient(review, 'token', base);
   const stop = agent.client.subscribe('repo', onChange);
   callbacks.get('changed')?.();
   expect(onChange).toHaveBeenCalledTimes(1);

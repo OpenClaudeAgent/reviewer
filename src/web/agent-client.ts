@@ -4,10 +4,10 @@ import type { NewComment, Query } from '../shared/review-contract';
 import { isComment } from '../shared/review-value';
 import { call } from './api';
 import { isAck, isDiff, isEdited } from './review-response';
-import { liveClient, type SessionClient } from './session';
+import type { SessionClient } from './session';
 
 /** A reviewer capability is kept in memory and sent only in authorization headers. */
-export function createAgentClient(reviewId: string, token: string) {
+export function createAgentClient(reviewId: string, token: string, base: SessionClient) {
   const review = encodeURIComponent(reviewId);
   const root = `/api/agent/reviews/${review}`;
   function request<T>(url: string, valid: (body: unknown) => body is T, method = 'GET', body?: unknown) {
@@ -20,7 +20,7 @@ export function createAgentClient(reviewId: string, token: string) {
   const path = (repo: string, resource: string, q: Query) =>
     `/api/repos/${encodeURIComponent(repo)}/${resource}?mode=${q.mode}${q.base ? `&base=${encodeURIComponent(q.base)}` : ''}&review=${review}`;
   const client: SessionClient = {
-    ...liveClient,
+    ...base,
     diff: (repo, q) => request(path(repo, 'diff', q), isDiff),
     addComment: (repo, q, comment: NewComment) => request(path(repo, 'comments', q), isComment, 'POST', comment),
     editComment: (repo, q, id, text) => request(path(repo, `comments/${encodeURIComponent(id)}`, q), isEdited, 'PATCH', { text }),
@@ -31,7 +31,7 @@ export function createAgentClient(reviewId: string, token: string) {
     },
     setViewed: (repo, q, file, hash) => request(path(repo, 'viewed', q), isAck, 'POST', { path: file, hash }),
     subscribe: (repo, onChange) => {
-      const stop = liveClient.subscribe(repo, onChange);
+      const stop = base.subscribe(repo, onChange);
       // Agent replies can arrive without a Git event.
       const timer = setInterval(onChange, 2000);
       return () => { clearInterval(timer); stop(); };

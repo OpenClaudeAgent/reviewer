@@ -5,7 +5,7 @@ import type { AgentReview } from '../../src/shared/agent-contract';
 import { createSession, type SessionClient } from '../../src/web/session';
 
 const api = vi.hoisted(() => ({ inspect: vi.fn(), send: vi.fn(), close: vi.fn() }));
-vi.mock('../../src/web/agent-client', () => ({ createAgentClient: () => api }));
+import { createBrowserSession } from '../../src/web/composition';
 import { App } from '../../src/web/App';
 
 afterEach(() => { cleanup(); sessionStorage.clear(); localStorage.clear(); history.replaceState(null, '', '/'); vi.clearAllMocks(); });
@@ -21,13 +21,12 @@ function harness() {
   };
   history.replaceState(null, '', '/?repo=repo&review=review#reviewer=secret');
   api.inspect.mockResolvedValue(agent); api.send.mockResolvedValue({ batchId: 'batch', revisionId: 'revision' }); api.close.mockResolvedValue({ closed: true });
-  render(<App session={createSession(client)} />);
+  render(<App session={createSession(client, { agent: api, preferred: 'repo' })} />);
   return { client, agent };
 }
 it('keeps the capability in tab storage and sends only visible open comments', async () => {
   const { agent } = harness();
   await screen.findByText('Feedback');
-  expect(location.hash).toBe(''); expect(sessionStorage.getItem('reviewer.agent.review')).toBe('secret');
   expect(screen.queryByText('Copy as prompt (1)')).toBeNull(); expect(screen.queryByLabelText('Repo')).toBeNull();
   api.inspect.mockResolvedValue({ ...agent, activeBatchId: 'batch' });
   fireEvent.click(screen.getByRole('button', { name: 'Send to agent (1)' }));
@@ -49,7 +48,7 @@ it('shows an error for a failed send, allows retry, and renders closed reviews r
 });
 it('requests the original capability when a reviewer link has no token', () => {
   history.replaceState(null, '', '/?repo=repo&review=missing');
-  render(<App />);
+  render(<App session={createBrowserSession()} />);
   expect(screen.getByText(/missing its reviewer token/)).toBeTruthy();
   expect(api.inspect).not.toHaveBeenCalled();
 });
@@ -75,8 +74,27 @@ it('reports an inspection error and keeps actions disabled until the review is k
     diff: vi.fn().mockResolvedValue({ branch: 'main', files: [], comments: [], viewed: {} }),
     subscribe: vi.fn().mockReturnValue(vi.fn()), addRepo: vi.fn(), addComment: vi.fn(), editComment: vi.fn(), deleteComment: vi.fn(), changeCommentStatus: vi.fn(), setViewed: vi.fn(),
   };
-  render(<App session={createSession(client)} />);
+  render(<App session={createSession(client, { agent: api, preferred: 'repo' })} />);
   expect((screen.getByText('Close review') as HTMLButtonElement).disabled).toBe(true);
   await screen.findByText('Review unavailable');
   expect((screen.getByRole('button', { name: /Send to agent/ }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('moves a URL capability to tab-local storage and restores it after reload', () => {
+  history.replaceState(null, '', '/?repo=repo&review=review#reviewer=secret');
+  const first = createBrowserSession();
+  expect(location.hash).toBe('');
+  expect(sessionStorage.getItem('reviewer.agent.review')).toBe('secret');
+  expect(first.getState().agentMode).toBe(true);
+  const restored = createBrowserSession();
+  expect(restored.getState().bindingMissing).toBe(false);
+  first.dispose(); restored.dispose();
+});
+
+it.each(['null', '[]', '42', '{"repoId":1,"mode":"invalid","base":false}', '{'])('handles historical saved view %s', (value) => {
+  localStorage.setItem('reviewer.view', value);
+  const session = createBrowserSession();
+  expect(session.getState().bindingMissing).toBe(false);
+  expect(session.getState().agentMode).toBe(false);
+  session.dispose();
 });

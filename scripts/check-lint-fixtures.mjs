@@ -64,6 +64,13 @@ export function Component({ show }: { show: boolean }) {
   },
   {
     folder: 'src/web/components',
+    filename: 'agent-client-import.tsx',
+    diagnostic: 'eslint(no-restricted-imports)',
+    fault: "import { createAgentClient } from '../../agent-client';\nexport { createAgentClient };",
+    control: "import type { AgentReview } from '../../../shared/agent-contract';\nexport type { AgentReview };",
+  },
+  {
+    folder: 'src/web/components',
     filename: 'network-fetch.tsx',
     diagnostic: 'eslint(no-restricted-globals)',
     fault: "export const load = () => fetch('/api/repos');",
@@ -109,3 +116,10 @@ for (const { folder, filename, diagnostic, fault, control } of fixtures) {
     if (createdParent) rmdirSync(createdParent);
   }
 }
+
+// The composition root is the one web entry point allowed to assemble both clients.
+const entry = spawnSync('oxlint', ['--type-aware', '--format', 'json', 'src/web/composition.ts'], { encoding: 'utf8' });
+if (entry.error) throw entry.error;
+const entryErrors = JSON.parse(entry.stdout).diagnostics.filter(({ severity }) => severity === 'error');
+if (entry.status !== 0 || entryErrors.length) throw new Error(`Composition root rejected: ${entry.stdout}${entry.stderr}`);
+console.log('composition root: accepted classic and agent clients');

@@ -39,6 +39,7 @@
   "session": [
     "src/web/App.tsx",
     "src/web/api.ts",
+    "src/web/composition.ts",
     "src/web/main.tsx",
     "src/web/review-context.ts",
     "src/web/session.ts",

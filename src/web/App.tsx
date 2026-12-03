@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
 import type { Query } from '../shared/review-contract';
 import { CommentBox } from './components/CommentBox';
 import { Toolbar } from './components/Toolbar';
@@ -8,9 +8,8 @@ import { FileList } from './components/FileList';
 import { LineHint } from './components/LineHint';
 import { useTheme } from './useTheme';
 import { ReviewContext, type ReviewCtx } from './review-context';
-import { createSession, type Session } from './session';
+import type { Session } from './session';
 import { reviewViewModel } from './view-model';
-import { createAgentClient, type AgentClient } from './agent-client';
 import type { AgentReview } from '../shared/agent-contract';
 
 function useLayout(): [Layout, (l: Layout) => void] {
@@ -32,16 +31,6 @@ function useLayout(): [Layout, (l: Layout) => void] {
       }
     },
   ];
-}
-
-type SavedView = { repoId?: string; mode?: 'uncommitted' | 'branch'; base?: string };
-
-function readView(): SavedView {
-  try {
-    return JSON.parse(localStorage.getItem('reviewer.view') ?? '{}') as SavedView;
-  } catch {
-    return {};
-  }
 }
 
 const shallowEqual = (a: unknown[], b: unknown[]) =>
@@ -125,71 +114,25 @@ function ReviewBody({ session, showResolved, layout, agent }: { session: Session
   );
 }
 
-type AgentBinding = { reviewId: string; token: string };
-function readAgentBinding(): AgentBinding | null {
-  const reviewId = new URLSearchParams(location.search).get('review');
-  if (!reviewId) return null;
-  const key = `reviewer.agent.${reviewId}`;
-  const token = new URLSearchParams(location.hash.slice(1)).get('reviewer');
-  if (token) {
-    try { sessionStorage.setItem(key, token); } catch { /* session storage unavailable */ }
-    history.replaceState(null, '', `${location.pathname}${location.search}`);
-  }
-  let saved = '';
-  try { saved = sessionStorage.getItem(key) ?? ''; } catch { /* session storage unavailable */ }
-  return { reviewId, token: token ?? saved };
-}
-
-export function App({ session: suppliedSession }: { session?: Session } = {}) {
-  const [binding] = useState(readAgentBinding);
-  if (binding && !binding.token) return <div class="banner">This review link is missing its reviewer token. Open the original link to resume.</div>;
-  return <ReviewApp suppliedSession={suppliedSession} binding={binding} />;
-}
-
-function ReviewApp({ suppliedSession, binding }: { suppliedSession?: Session; binding: AgentBinding | null }) {
-  const [agentClient] = useState<AgentClient | null>(() => binding ? createAgentClient(binding.reviewId, binding.token) : null);
-  const [agent, setAgent] = useState<AgentReview | null>(null);
-  const [agentError, setAgentError] = useState<string | null>(null);
-  const [agentBusy, setAgentBusy] = useState(false);
-  const inspectSequenceRef = useRef(0);
-  const [session] = useState(() => suppliedSession ?? createSession(agentClient?.client));
+export function App({ session }: { session: Session }) {
   const [, render] = useState(0);
   const [theme, toggleTheme] = useTheme();
   const [layout, setLayout] = useLayout();
-  const [saved] = useState(readView);
   const [showResolved, setShowResolved] = useState(false);
   useEffect(() => {
     const off = session.subscribeSelector(
-      (state) => [state.repoId, state.query, state.repos, state.branches, state.data, state.error, state.copyPending],
+      (state) => [state.repoId, state.query, state.repos, state.branches, state.data, state.error, state.copyPending, state.agent, state.agentError, state.agentBusy],
       () => render((n) => n + 1),
       shallowEqual,
     );
-    void session.initialize(new URLSearchParams(location.search).get('repo') ?? (binding ? undefined : saved.repoId), {
-      mode: binding ? 'uncommitted' : saved.mode ?? 'uncommitted',
-      base: binding ? undefined : saved.base,
-    });
+    void session.initialize();
     return () => {
       off();
       session.dispose();
     };
   }, [session]);
-  useEffect(() => {
-    if (!agentClient) return;
-    let alive = true;
-    const inspect = () => {
-      const seq = ++inspectSequenceRef.current;
-      return agentClient.inspect().then((value) => {
-        if (alive && seq === inspectSequenceRef.current) setAgent(value);
-      }).catch((error: unknown) => {
-        if (alive && seq === inspectSequenceRef.current) setAgentError(error instanceof Error ? error.message : String(error));
-      });
-    };
-    void inspect();
-    const timer = setInterval(() => void inspect(), 2000);
-    return () => { alive = false; clearInterval(timer); };
-  }, [agentClient]);
   const vm = reviewViewModel(session, showResolved);
-  const { repoId, query, repos, branches, data, error, open, repo } = vm;
+  const { repoId, query, repos, branches, data, error, open, repo, agent, agentMode, agentError, agentBusy, bindingMissing } = vm;
   useEffect(() => {
     if (!repoId) return;
     try {
@@ -199,22 +142,10 @@ function ReviewApp({ suppliedSession, binding }: { suppliedSession?: Session; bi
     }
   }, [repoId, query.mode, query.base]);
   const copyPrompt = () => session.copyPrompt((text) => navigator.clipboard.writeText(text));
-  const agentAction = async (action: () => Promise<unknown>) => {
-    if (!agentClient || agentBusy) return;
-    setAgentBusy(true);
-    try {
-      await action();
-      const seq = ++inspectSequenceRef.current;
-      const updated = await agentClient.inspect();
-      if (seq === inspectSequenceRef.current) setAgent(updated);
-      await session.refresh();
-      setAgentError(null);
-    } catch (error) { setAgentError(error instanceof Error ? error.message : String(error)); }
-    finally { setAgentBusy(false); }
-  };
   const setQuery = (next: Query) => {
     if (repoId) session.activate(repoId, next);
   };
+  if (bindingMissing) return <div class="banner">This review link is missing its reviewer token. Open the original link to resume.</div>;
   return (
     <div class="app">
       <header class="topbar">
@@ -246,16 +177,16 @@ function ReviewApp({ suppliedSession, binding }: { suppliedSession?: Session; bi
           </button>
         </div>
         <button onClick={toggleTheme}>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</button>
-        {agentClient ? (
+        {agentMode ? (
           <>
-            <button class="primary" disabled={!agent || agent.closed || !!agent.activeBatchId || agentBusy || open.length === 0} onClick={() => void agentAction(() => agentClient.send(open.map((comment) => comment.id)))}>
+            <button class="primary" disabled={!agent || agent.closed || !!agent.activeBatchId || agentBusy || open.length === 0} onClick={() => void session.sendToAgent()}>
               Send to agent ({open.length})
             </button>
-            <button disabled={!agent || agent.closed || agentBusy} onClick={() => void agentAction(() => agentClient.close())}>Close review</button>
+            <button disabled={!agent || agent.closed || agentBusy} onClick={() => void session.closeAgentReview()}>Close review</button>
           </>
         ) : <button class="primary" disabled={open.length === 0} onClick={copyPrompt}>Copy as prompt ({open.length})</button>}
       </header>
-      {agentClient ? <div class="toolbar">Agent review {agent?.closed ? '· closed' : agent?.activeBatchId ? '· waiting for agent' : '· ready for feedback'} <button onClick={() => void session.refresh()}>Refresh</button></div> : (
+      {agentMode ? <div class="toolbar">Agent review {agent?.closed ? '· closed' : agent?.activeBatchId ? '· waiting for agent' : '· ready for feedback'} <button onClick={() => void session.refresh()}>Refresh</button></div> : (
       <Toolbar
         repos={repos}
         repoId={repoId}
@@ -277,7 +208,7 @@ function ReviewApp({ suppliedSession, binding }: { suppliedSession?: Session; bi
           )}
         </div>
       )}
-      <fieldset disabled={!!agentClient && (!agent || agent.closed)} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+      <fieldset disabled={agentMode && (!agent || agent.closed)} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
         <ReviewBody key={`${repoId}:${query.mode}:${query.base ?? ''}:${data?.branch ?? ''}`} session={session} showResolved={showResolved} layout={layout} agent={agent ?? undefined} />
       </fieldset>
     </div>

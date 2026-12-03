@@ -43,11 +43,11 @@
     },
     {
       "files": [
-        "src/web/App.tsx",
-        "src/web/main.tsx",
+        "src/web/**/*.tsx",
+        "src/web/components/**",
+        "src/web/session.ts",
         "src/web/review-context.ts",
-        "src/web/view-model.ts",
-        "src/web/components/**"
+        "src/web/view-model.ts"
       ],
       "rules": {
         "no-restricted-imports": [
@@ -59,7 +59,11 @@
                   "**/api",
                   "**/api.*",
                   "api",
-                  "api.*"
+                  "api.*",
+                  "**/agent-client",
+                  "**/agent-client.*",
+                  "agent-client",
+                  "agent-client.*"
                 ],
                 "message": "Views access review data through the session and view models."
               }
