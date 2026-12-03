@@ -12,8 +12,7 @@
     {
       "files": [
         "src/domain/**",
-        "src/application/**",
-        "src/server/parse.ts"
+        "src/application/**"
       ],
       "rules": {
         "no-restricted-imports": [
@@ -25,9 +24,17 @@
                   "**/app",
                   "**/app.*",
                   "app",
-                  "app.*"
+                  "app.*",
+                  "**/server",
+                  "**/server/**",
+                  "**/web",
+                  "**/web/**"
                 ],
-                "message": "Domain and application modules must not depend on the HTTP adapter."
+                "message": "Domain and application modules must not depend on server or web adapters."
+              },
+              {
+                "message": "Domain and application code must be independent of Node and UI frameworks.",
+                "regex": "^(node:|(?:preact|react|fs|http|https|net|child_process|os|path|crypto|stream|timers|worker_threads)(?:/|$))"
               }
             ]
           }
