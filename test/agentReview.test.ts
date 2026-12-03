@@ -323,22 +323,24 @@ it('queues concurrent changes to one review while permitting changes to a differ
   const first = await service.join('first', '/first');
   const second = await service.join('second', '/second');
   const save = setup.save.getMockImplementation()!;
-  const blocked = Promise.withResolvers<void>();
-  const saving = Promise.withResolvers<void>();
+  let releaseSave!: () => void;
+  const blocked = new Promise<void>(resolve => { releaseSave = resolve; });
+  let markSaving!: () => void;
+  const saving = new Promise<void>(resolve => { markSaving = resolve; });
   setup.save.mockImplementationOnce(async review => {
-    saving.resolve();
-    await blocked.promise;
+    markSaving();
+    await blocked;
     await save(review);
   });
   const a = service.addComment(first.reviewId, first.reviewerToken, { scope: 'overall', text: 'First update' });
-  await saving.promise;
+  await saving;
   const b = service.addComment(first.reviewId, first.reviewerToken, { scope: 'overall', text: 'Second update' });
   try {
     await expect(service.addComment(second.reviewId, second.reviewerToken, { scope: 'overall', text: 'Independent' }))
       .resolves.toMatchObject({ text: 'Independent' });
     expect(setup.data.get(first.reviewId)?.comments).toEqual([]);
   } finally {
-    blocked.resolve();
+    releaseSave();
   }
   const expected = await Promise.all([a, b]);
   expect((await service.snapshot(first.reviewId, first.reviewerToken)).comments).toEqual(expected);
