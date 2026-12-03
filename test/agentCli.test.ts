@@ -62,12 +62,15 @@ it('exchanges two rounds with the real CLI and preserves the daemon through inte
   }
   let daemon: number | undefined;
   try {
-    const result = await run('join', '.');
+    const [result, another] = await Promise.all([run('join', '.'), run('join', '.')]);
     const joined = JSON.parse(result.stdout);
+    const otherReview = JSON.parse(another.stdout);
+    expect(otherReview.reviewId).not.toBe(joined.reviewId);
     expect(joined).toEqual({ kind: 'joined', reviewId: expect.any(String) });
     const { reviewId } = joined as { reviewId: string };
     const url = new URL(result.stderr.match(/https?:\/\/\S+/)?.[0] ?? '');
     expect(url.searchParams.get('review')).toBe(reviewId);
+    expect(new URL(another.stderr.match(/https?:\/\/\S+/)?.[0] ?? '').origin).toBe(url.origin);
     const reviewerToken = new URLSearchParams(url.hash.slice(1)).get('reviewer')!;
     const repoId = url.searchParams.get('repo')!;
     expect(reviewerToken).toMatch(/^[\w-]{43}$/);
@@ -123,7 +126,14 @@ it('exchanges two rounds with the real CLI and preserves the daemon through inte
 
     const second = await http(`${reviewPath}/comments${query}`, { scope: 'overall', text: 'One more change' });
     const nextBatch = await http(`${protocol}/send`, { ids: [second.id] });
+    const stoppedDaemon = daemon;
+    process.kill(stoppedDaemon, 'SIGTERM');
+    await vi.waitFor(async () => expect(await readdir(dataDir)).not.toContain('server.json'), { timeout: 3_000 });
+    daemon = undefined;
     const resumed = JSON.parse((await run('wait', reviewId)).stdout);
+    daemon = (JSON.parse(await readFile(settingsPath, 'utf8')) as { pid: number }).pid;
+    expect(daemon).not.toBe(stoppedDaemon);
+    expect((await fetch(url.origin)).ok).toBe(true);
     expect(resumed).toMatchObject({ kind: 'batch', batchId: nextBatch.batchId, reviewId });
     expect(JSON.parse(await readFile(resumed.feedbackPath, 'utf8')).comments).toEqual([second]);
     await writeFile(repliesFile, '[]');
