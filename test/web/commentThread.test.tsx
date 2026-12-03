@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useState } from 'preact/hooks';
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/preact';
 import type { Comment } from '../../src/shared/types';
@@ -16,16 +17,23 @@ it('preserves a failed edit for retry and closes the editor after a successful s
   const editComment = vi.fn<(id: string, text: string) => Promise<boolean>>()
     .mockResolvedValueOnce(false)
     .mockResolvedValueOnce(true);
-  const context: ReviewCtx = {
-    comments: [comment], draft: null,
+  function Harness() {
+    const [drafts, setDrafts] = useState<Record<string, { text: string }>>({});
+    const context: ReviewCtx = {
+    comments: [comment], draft: null, textDrafts: drafts,
+    openTextDraft(key) { setDrafts((d) => ({ ...d, [key]: { text: '' } })); },
+    setTextDraft(key, text) { setDrafts((d) => ({ ...d, [key]: { text } })); },
+    cancelTextDraft(key) { setDrafts((d) => { const next = { ...d }; delete next[key]; return next; }); },
     beginDraft() {}, setDraftText() {}, cancelDraft() {},
     async submitDraft() { return true; },
     async addFileComment() { return true; },
-    editComment,
+    async editComment(id, text) { const ok = await editComment(id, text); if (ok) setDrafts({}); return ok; },
     async deleteComment() { return true; },
     async changeStatus() { return true; },
   };
-  render(<ReviewContext.Provider value={context}><CommentThread comments={[comment]} /></ReviewContext.Provider>);
+    return <ReviewContext.Provider value={context}><CommentThread comments={[comment]} /></ReviewContext.Provider>;
+  }
+  render(<Harness />);
   expect(screen.getByText('lines 2–3')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
   const input = screen.getByRole<HTMLTextAreaElement>('textbox');
@@ -47,7 +55,7 @@ it('offers actions matching each lifecycle status', () => {
   const changeStatus = vi.fn(async () => true);
   const deleteComment = vi.fn(async () => true);
   const context: ReviewCtx = {
-    comments: [sent, resolved], draft: null,
+    comments: [sent, resolved], draft: null, textDrafts: {}, openTextDraft() {}, setTextDraft() {}, cancelTextDraft() {},
     beginDraft() {}, setDraftText() {}, cancelDraft() {},
     async submitDraft() { return true; },
     async addFileComment() { return true; },
