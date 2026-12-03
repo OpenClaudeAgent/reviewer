@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import type { Branches, Query, RepoInfo } from '../api';
+import type { Branches, Query, RepoInfo } from '../../shared/review-contract';
 
 export function Toolbar(props: {
   repos: RepoInfo[];

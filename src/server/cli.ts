@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'no
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { Command, CommanderError } from 'commander';
 import { createApp } from './app';
 import { assertGitRepo, ReviewerError } from './git';
 
@@ -80,28 +81,50 @@ export async function review(repoPath: string, opts: ReviewOptions = {}): Promis
   });
 }
 
-async function main() {
-  const args = process.argv.slice(2);
-  const target = args.find((a) => !a.startsWith('--')) ?? '.';
+type CliProcess = {
+  on(signal: 'SIGINT' | 'SIGTERM', listener: () => Promise<void>): void;
+  exit(code: number): void;
+};
+
+export async function runCli(args = process.argv.slice(2), cliProcess: CliProcess = process) {
+  const command = new Command()
+    .name('review')
+    .description('Start or reuse the local Reviewer server for a Git repository.')
+    .argument('[path]', 'Git repository to review', '.')
+    .option('--no-open', 'Print the review URL without opening a browser')
+    .showHelpAfterError('Run review --help for usage.')
+    .addHelpText('after', '\nExamples:\n  review                Review the current repository\n  review ./project --no-open')
+    .exitOverride()
+    .action(async (path: string, { open }: { open: boolean }) => {
+      const r = await review(path, { open });
+      console.log(`Reviewer: ${r.url}`);
+      if (r.reused) {
+        console.log('(added to the Reviewer server that is already running)');
+        return;
+      }
+      console.log('Press Ctrl-C to stop.');
+      const stop = async () => {
+        await r.close?.();
+        cliProcess.exit(0);
+      };
+      cliProcess.on('SIGINT', stop);
+      cliProcess.on('SIGTERM', stop);
+    });
+
   try {
-    const r = await review(target, { open: !args.includes('--no-open') });
-    console.log(`Reviewer: ${r.url}`);
-    if (r.reused) return console.log('(added to the Reviewer server that is already running)');
-    console.log('Press Ctrl-C to stop.');
-    const stop = async () => {
-      await r.close?.();
-      process.exit(0);
-    };
-    process.on('SIGINT', stop);
-    process.on('SIGTERM', stop);
+    await command.parseAsync(args, { from: 'user' });
   } catch (e) {
+    if (e instanceof CommanderError) {
+      cliProcess.exit(e.exitCode);
+      return;
+    }
     console.error(`review: ${e instanceof Error ? e.message : String(e)}`);
-    process.exit(1);
+    cliProcess.exit(1);
   }
 }
 
 try {
-  if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) void main();
+  if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) void runCli();
 } catch {
   /* not run as a script */
 }

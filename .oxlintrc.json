@@ -1,0 +1,84 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "typescript",
+    "react"
+  ],
+  "rules": {
+    "typescript/no-floating-promises": "error",
+    "react/rules-of-hooks": "error"
+  },
+  "overrides": [
+    {
+      "files": [
+        "src/domain/**",
+        "src/application/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/app",
+                  "**/app.*",
+                  "app",
+                  "app.*",
+                  "**/server",
+                  "**/server/**",
+                  "**/web",
+                  "**/web/**"
+                ],
+                "message": "Domain and application modules must not depend on server or web adapters."
+              },
+              {
+                "message": "Domain and application code must be independent of Node and UI frameworks.",
+                "regex": "^(node:|(?:preact|react|fs|http|https|net|child_process|os|path|crypto|stream|timers|worker_threads)(?:/|$))"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/web/App.tsx",
+        "src/web/main.tsx",
+        "src/web/review-context.ts",
+        "src/web/view-model.ts",
+        "src/web/components/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/api",
+                  "**/api.*",
+                  "api",
+                  "api.*"
+                ],
+                "message": "Views access review data through the session and view models."
+              }
+            ]
+          }
+        ],
+        "no-restricted-globals": [
+          "error",
+          {
+            "checkGlobalObject": true,
+            "globals": [
+              "fetch",
+              "XMLHttpRequest",
+              "EventSource",
+              "WebSocket"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

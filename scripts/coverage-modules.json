@@ -1,0 +1,51 @@
+{
+  "comments": [
+    "src/domain/comment.ts",
+    "src/domain/anchor.ts",
+    "src/shared/prompt.ts",
+    "src/web/draft.ts",
+    "src/web/comment-visibility.ts",
+    "src/web/placement.ts",
+    "src/web/components/CommentBox.tsx",
+    "src/web/components/CommentThread.tsx",
+    "src/web/components/LineAction.tsx"
+  ],
+  "diff": [
+    "src/server/git.ts",
+    "src/server/parse.ts",
+    "src/web/highlight.ts",
+    "src/web/pairLines.ts",
+    "src/web/components/DiffView.tsx",
+    "src/web/components/FileFrame.tsx",
+    "src/web/components/FileList.tsx",
+    "src/web/components/LazyBody.tsx",
+    "src/web/components/SplitFile.tsx",
+    "src/web/components/UnifiedFile.tsx",
+    "src/web/components/LineHint.tsx"
+  ],
+  "application": ["src/application/review.ts"],
+  "persistence": [
+    "src/domain/viewed.ts",
+    "src/server/registry.ts",
+    "src/server/review-json.ts",
+    "src/server/store.ts"
+  ],
+  "server": [
+    "src/server/app.ts",
+    "src/server/cli.ts",
+    "src/server/subscriptions.ts",
+    "src/server/watch.ts"
+  ],
+  "session": [
+    "src/web/App.tsx",
+    "src/web/api.ts",
+    "src/web/main.tsx",
+    "src/web/review-context.ts",
+    "src/web/session.ts",
+    "src/web/view-model.ts",
+    "src/web/components/Toolbar.tsx"
+  ],
+  "theme": ["src/web/useTheme.ts"],
+  "httpContract": ["src/shared/review-value.ts", "src/web/review-response.ts"],
+  "sharedTypes": ["src/shared/types.ts", "src/shared/review-contract.ts"]
+}
