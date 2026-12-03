@@ -1,8 +1,19 @@
 import { createHash } from 'node:crypto';
+import { getEventListeners } from 'node:events';
 import { expect, it, vi } from 'vitest';
 import { createAgentReviews } from '../src/application/agent-review';
 import type { ReviewSession } from '../src/domain/agent-review';
 import type { Comment, FileDiff } from '../src/domain/types';
+
+function deferred() {
+  let resolve!: () => void;
+  let reject!: (reason: Error) => void;
+  const promise = new Promise<void>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
 
 function harness({ waitMs = 1_000 }: { waitMs?: number | null } = {}) {
   const data = new Map<string, ReviewSession>();
@@ -15,7 +26,8 @@ function harness({ waitMs = 1_000 }: { waitMs?: number | null } = {}) {
   const reanchor = vi.fn((comment: Comment, _files: FileDiff[]) => comment);
   const load = vi.fn(async (id: string) => structuredClone(data.get(id)));
   const save = vi.fn(async (review: ReviewSession) => { data.set(review.id, structuredClone(review)); });
-  const create = () => createAgentReviews({
+  const create = (pendingTransactions = new Map<string, Promise<unknown>>()) => createAgentReviews({
+    pendingTransactions,
     storage: { load, save },
     capture,
     reanchor,
@@ -43,7 +55,9 @@ it('replays one immutable batch across restart and an identical submission witho
   const publication = await first.send(reviewId, reviewerToken, [a.id, b.id]);
   expect(await first.send(reviewId, reviewerToken, [b.id, a.id, b.id])).toEqual(publication);
   expect(await first.send(reviewId, reviewerToken, [a.id, b.id])).toEqual(publication);
-  await expect(first.send(reviewId, reviewerToken, [a.id])).rejects.toMatchObject({ kind: 'conflict' });
+  await expect(first.send(reviewId, reviewerToken, [a.id])).rejects.toMatchObject({
+    kind: 'conflict', message: 'The agent must submit the current batch before another can be sent',
+  });
   expect(setup.capture).toHaveBeenCalledTimes(2);
   setup.setPatch('new checkout');
   const restarted = setup.create();
@@ -101,7 +115,9 @@ it('rejects cross-review credentials and replies, then closes a resumed wait', a
   const second = await service.send(b.reviewId, b.reviewerToken, [other.id]);
 
   await expect(service.submit(a.reviewId, b.agentToken, first.batchId, [])).rejects.toMatchObject({ kind: 'forbidden' });
-  await expect(service.submit(a.reviewId, a.agentToken, second.batchId, [])).rejects.toMatchObject({ kind: 'missing' });
+  await expect(service.submit(a.reviewId, a.agentToken, second.batchId, [])).rejects.toMatchObject({
+    kind: 'missing', message: 'Unknown batch',
+  });
   await expect(service.submit(a.reviewId, a.agentToken, first.batchId, [{ commentId: other.id, text: 'wrong thread' }]))
     .rejects.toMatchObject({ kind: 'invalid' });
   await expect(service.submit(a.reviewId, a.agentToken, first.batchId, [
@@ -274,7 +290,9 @@ it('rejects concurrent waits and releases an aborted wait before its deadline', 
     const concurrent = vi.fn();
     void service.wait(reviewId, agentToken, new AbortController().signal).then(concurrent, concurrent);
     await vi.advanceTimersByTimeAsync(0);
-    expect(concurrent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: 'conflict' }));
+    expect(concurrent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      kind: 'conflict', message: 'Another agent is already waiting for this review',
+    }));
     expect(settled).not.toHaveBeenCalled();
     lifetime.abort();
     await vi.advanceTimersByTimeAsync(0);
@@ -411,4 +429,85 @@ it('queues concurrent changes to one review while permitting changes to a differ
     releaseFirstSave();
     releaseSecondSave();
   }
+});
+
+it('releases each review transaction queue when its last write settles', async () => {
+  const setup = harness();
+  const pending = new Map<string, Promise<unknown>>();
+  const service = setup.create(pending);
+  const first = await service.join('first', '/first');
+  const second = await service.join('second', '/second');
+  const originalSave = setup.save.getMockImplementation()!;
+  const firstSave = deferred();
+  const lastSave = deferred();
+  const otherSave = deferred();
+  setup.save.mockImplementation(async review => {
+    const lastText = review.comments.at(-1)?.text;
+    if (lastText === 'First write') await firstSave.promise;
+    if (lastText === 'Last write') await lastSave.promise;
+    if (lastText === 'Other review') await otherSave.promise;
+    await originalSave(review);
+  });
+
+  const add = (review: typeof first, text: string) =>
+    service.addComment(review.reviewId, review.reviewerToken, { scope: 'overall', text });
+  const started = add(first, 'First write');
+  const queued = add(first, 'Last write');
+  const other = add(second, 'Other review');
+  const failure = expect(queued).rejects.toThrow('disk unavailable');
+  try {
+    expect(new Set(pending.keys())).toEqual(new Set([first.reviewId, second.reviewId]));
+    firstSave.resolve();
+    await expect(started).resolves.toMatchObject({ text: 'First write' });
+    expect(new Set(pending.keys())).toEqual(new Set([first.reviewId, second.reviewId]));
+
+    otherSave.resolve();
+    await expect(other).resolves.toMatchObject({ text: 'Other review' });
+    expect([...pending.keys()]).toEqual([first.reviewId]);
+
+    lastSave.reject(new Error('disk unavailable'));
+    await failure;
+    expect(pending.size).toBe(0);
+    await expect(add(first, 'Retry')).resolves.toMatchObject({ text: 'Retry' });
+    expect(pending.size).toBe(0);
+    expect(setup.data.get(first.reviewId)?.comments.map(comment => comment.text)).toEqual(['First write', 'Retry']);
+  } finally {
+    firstSave.resolve();
+    lastSave.resolve();
+    otherSave.resolve();
+    await Promise.allSettled([started, queued, other, failure]);
+  }
+});
+
+it('detaches the abort listener while the pending delivery is still reading storage', async () => {
+  const setup = harness();
+  const service = setup.create();
+  const { reviewId, agentToken, reviewerToken } = await service.join('repo', '/repo');
+  const initialLoad = setup.load.getMockImplementation()!;
+  const deliveryStarted = deferred();
+  const allowDelivery = deferred();
+  setup.load.mockImplementationOnce(initialLoad).mockImplementationOnce(async id => {
+    deliveryStarted.resolve();
+    await allowDelivery.promise;
+    return initialLoad(id);
+  });
+
+  const lifetime = new AbortController();
+  const waiting = service.wait(reviewId, agentToken, lifetime.signal);
+  try {
+    await deliveryStarted.promise;
+    expect(getEventListeners(lifetime.signal, 'abort')).toHaveLength(1);
+    lifetime.abort();
+    expect(getEventListeners(lifetime.signal, 'abort')).toHaveLength(0);
+  } finally {
+    allowDelivery.resolve();
+    await expect(waiting).resolves.toEqual({ kind: 'pending' });
+  }
+
+  const replacement = new AbortController();
+  const next = service.wait(reviewId, agentToken, replacement.signal);
+  const closed = await service.close(reviewId, reviewerToken);
+  await expect(next).resolves.toEqual({ kind: 'closed', reviewId });
+  expect(closed).toEqual({ closed: true });
+  expect(getEventListeners(replacement.signal, 'abort')).toHaveLength(0);
 });

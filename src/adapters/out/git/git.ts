@@ -20,7 +20,7 @@ function run(repo: string, args: string[], okCodes: number[] = [0]): Promise<Run
         const code = err ? ((err as NodeJS.ErrnoException & { code?: number | string }).code as number | string) : 0;
         if (!err) return resolve({ code: 0, stdout, stderr });
         if (typeof code === 'number' && okCodes.includes(code)) return resolve({ code, stdout, stderr });
-        reject(Object.assign(new Error(stderr || String(err)), { gitCode: code }));
+        reject(Object.assign(new Error(stderr || err.message), { gitCode: code }));
       },
     );
   });

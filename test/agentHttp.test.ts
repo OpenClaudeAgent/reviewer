@@ -37,7 +37,9 @@ it('enforces the authenticated agent protocol and keeps reviewer mutations attac
     }
 
     expect(await request(protocol, 200)).toMatchObject({ id: reviewId, closed: false, replies: [] });
-    expect(await request(protocol, 403, undefined, null)).toMatchObject({ code: 'agent_review_forbidden' });
+    expect(await request(protocol, 403, undefined, null)).toEqual({
+      code: 'agent_review_forbidden', error: 'Invalid review credentials',
+    });
     await request('/api/agent/does-not-exist', 404);
     await request('/api/agent/reviews', 400, { path: '' });
     await request(protocol, 404, {});

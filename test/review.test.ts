@@ -15,11 +15,11 @@ const initial = (viewed: Record<string, string> = {}): ReviewData => ({ comments
 function setup(data = initial()) {
   const files = new Map<string, ReviewData>();
   const database = (repo: string, key: ReviewKey) => JSON.stringify([repo, key]);
-  const git: ReviewGit = {
+  const git = {
     currentBranch: vi.fn().mockResolvedValue('feature'),
     readDiff: vi.fn().mockResolvedValue([file, changedFile]),
     listBranches: vi.fn().mockResolvedValue({ local: ['main'], remote: [], defaultBase: 'main' }),
-  };
+  } satisfies ReviewGit;
   const writes = vi.fn();
   const storage: ReviewStorage = {
     async update(repo, key, change) {

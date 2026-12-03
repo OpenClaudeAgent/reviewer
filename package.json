@@ -11,7 +11,7 @@
     "dev": "tsx src/bootstrap/cli.ts",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint --type-aware src test vite.config.ts vitest.config.ts e2e playwright.config.ts",
+    "lint": "oxlint --type-aware --deny-warnings src test vite.config.ts vitest.config.ts e2e playwright.config.ts",
     "lint:fixtures": "node scripts/check-lint-fixtures.mjs",
     "test:coverage": "vitest run --coverage && node scripts/check-coverage.mjs",
     "validate": "npm run typecheck && npm run lint && npm run lint:fixtures && npm run build && npm run test:coverage && npm run test:mutations && npm run test:e2e",

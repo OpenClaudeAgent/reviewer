@@ -29,6 +29,7 @@ export function createApp(opts: {
     (error) => console.error('reviewer: could not close watcher:', error),
   );
   const agentReviews = createAgentReviews({
+    pendingTransactions: new Map<string, Promise<unknown>>(),
     storage: createAgentReviewStorage(opts.dataDir),
     async capture(path) {
       const [patch, branch] = await Promise.all([getRawDiff(path, 'uncommitted'), currentBranch(path)]);

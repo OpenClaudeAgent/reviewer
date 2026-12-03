@@ -48,7 +48,7 @@ export function createHttpServer({ webDir, reviews, registry, subscriptions, age
       const subscription = subscriptions.subscribe(repo.path, () => {
         if (res.headersSent && !res.destroyed) res.write('event: changed\ndata: {}\n\n');
       });
-      res.once('close', subscription.release);
+      res.once('close', () => subscription.release());
       await subscription.ready;
     } catch {
       throw new HttpError(503, 'Could not watch the repository', 'watch_unavailable');
@@ -83,7 +83,7 @@ export function createHttpServer({ webDir, reviews, registry, subscriptions, age
 
   const agentRoutes = createAgentRoutes({
     reviews: agentReviews,
-    registerRepo: registry.register,
+    registerRepo: (path: string) => registry.register(path),
     readBody,
     send,
   });
@@ -208,7 +208,7 @@ export function createHttpServer({ webDir, reviews, registry, subscriptions, age
   let closing: Promise<void> | undefined;
   return {
     server,
-    registerRepo: registry.register,
+    registerRepo: (path: string) => registry.register(path),
     start: (port = 0) =>
       new Promise<number>((ok, fail) => {
         server.once('error', fail);

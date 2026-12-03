@@ -9,9 +9,9 @@ import { decodeCommentInput, isRecord } from '../../../contracts/review-value';
 type AgentReviews = ReturnType<typeof createAgentReviews>;
 type Dependencies = {
   reviews: AgentReviews;
-  registerRepo(path: string): Promise<string>;
-  readBody(request: IncomingMessage): Promise<unknown>;
-  send(response: ServerResponse, status: number, value: unknown): void;
+  registerRepo: (path: string) => Promise<string>;
+  readBody: (request: IncomingMessage) => Promise<unknown>;
+  send: (response: ServerResponse, status: number, value: unknown) => void;
 };
 
 function object(value: unknown): Record<string, unknown> {

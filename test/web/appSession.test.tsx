@@ -10,7 +10,7 @@ afterEach(() => {
 });
 it('renders and acts through an injected session', async () => {
   Element.prototype.scrollIntoView = vi.fn();
-  const client: SessionClient = {
+  const client = {
     repos: vi.fn().mockResolvedValue([{ id: 'repo', path: '/repo', name: 'Example' }]),
     branches: vi.fn().mockResolvedValue({ local: [], remote: [], defaultBase: null }),
     diff: vi.fn().mockResolvedValue({ branch: 'main', files: [], comments: [], viewed: {} }),
@@ -21,7 +21,7 @@ it('renders and acts through an injected session', async () => {
     deleteComment: vi.fn(),
     changeCommentStatus: vi.fn(),
     setViewed: vi.fn(),
-  };
+  } satisfies SessionClient;
   render(<App session={createSession(client)} />);
   await screen.findByText('No changes to review.');
   expect(screen.getByText('Example · main')).toBeTruthy();
@@ -41,13 +41,13 @@ it('renders and acts through an injected session', async () => {
 it('shows the active review draft when switching quickly between repositories with the same file', async () => {
   Element.prototype.scrollIntoView = vi.fn();
   const file = { path: 'same.txt', status: 'modified' as const, added: 1, removed: 0, hash: 'h', collapsedByDefault: false, hunks: [{ header: '@@', lines: [{ kind: 'add' as const, newNo: 1, text: 'code' }] }] };
-  const client: SessionClient = {
+  const client = {
     repos: vi.fn().mockResolvedValue([{ id: 'a', path: '/a', name: 'A' }, { id: 'b', path: '/b', name: 'B' }]),
     branches: vi.fn().mockResolvedValue({ local: [], remote: [], defaultBase: null }),
     diff: vi.fn().mockResolvedValue({ branch: 'main', files: [file], comments: [], viewed: {} }),
     subscribe: vi.fn().mockReturnValue(vi.fn()), addRepo: vi.fn(), addComment: vi.fn(), editComment: vi.fn(),
     deleteComment: vi.fn(), changeCommentStatus: vi.fn(), setViewed: vi.fn(),
-  };
+  } satisfies SessionClient;
   const session = createSession(client);
   render(<App session={session} />);
   await screen.findByText('code');
@@ -75,13 +75,13 @@ it('exposes review controls, saved comments, and retry after copy confirmation f
   const changeCommentStatus = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ ok: true });
   const clipboard = vi.fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: clipboard } });
-  const client: SessionClient = {
+  const client = {
     repos: vi.fn().mockResolvedValue([{ id: 'repo', path: '/repo', name: 'Example' }]),
     branches: vi.fn().mockResolvedValue({ local: ['main'], remote: [], defaultBase: 'main' }),
     diff: vi.fn().mockResolvedValue({ branch: 'main', files: [], comments: [comment, gone, unplaced, resolved], viewed: {} }),
     subscribe: vi.fn().mockReturnValue(vi.fn()), addRepo: vi.fn(), addComment: vi.fn(), editComment: vi.fn(),
     deleteComment: vi.fn(), changeCommentStatus, setViewed: vi.fn(),
-  };
+  } satisfies SessionClient;
   render(<App session={createSession(client)} />);
   await screen.findByText('Please review');
   expect(screen.getByText('Missing file')).toBeTruthy();
@@ -94,7 +94,7 @@ it('exposes review controls, saved comments, and retry after copy confirmation f
   fireEvent.click(screen.getByText('Copy as prompt (3)'));
   await screen.findByText(/Copied, but confirmation failed/);
   expect(clipboard).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Line location unavailable'));
-  vi.mocked(client.diff).mockResolvedValueOnce({
+  client.diff.mockResolvedValueOnce({
     branch: 'main', files: [], viewed: {}, comments: [comment, gone, unplaced, resolved, {
       ...comment, id: 'new', text: 'Added after copying',
     }],

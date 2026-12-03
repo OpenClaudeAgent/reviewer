@@ -17,27 +17,29 @@ export type AgentReviewStorage = {
   save(review: ReviewSession): Promise<void>;
 };
 type Capture = { patch: string; branch: string; files: FileDiff[] };
-type Role = 'reviewer' | 'agent';
+type CredentialDigest = 'reviewerDigest' | 'agentDigest';
 type Dependencies = {
   storage: AgentReviewStorage;
-  capture(path: string): Promise<Capture>;
-  reanchor(comment: Comment, files: FileDiff[]): Comment;
-  newId(): string;
-  now(): string;
-  issueToken(): string;
-  digest(token: string): string;
+  capture: (path: string) => Promise<Capture>;
+  reanchor: (comment: Comment, files: FileDiff[]) => Comment;
+  newId: () => string;
+  now: () => string;
+  issueToken: () => string;
+  digest: (token: string) => string;
   waitMs?: number;
+  // Owned by the service's composition root. Each review entry is removed when its last transaction settles.
+  pendingTransactions: Map<string, Promise<unknown>>;
 };
 
 export function createAgentReviews(dependencies: Dependencies) {
   const { storage, capture, reanchor, newId, now, issueToken, digest } = dependencies;
-  const queued = new Map<string, Promise<unknown>>();
+  const queued = dependencies.pendingTransactions;
   const waiting = new Map<string, () => void>();
 
-  async function load(id: string, role: Role, token: string): Promise<ReviewSession> {
+  async function load(id: string, credential: CredentialDigest, token: string): Promise<ReviewSession> {
     const review = await storage.load(id);
     if (!review) throw new AgentReviewError('missing', 'Unknown review');
-    const expected = role === 'agent' ? review.agentDigest : review.reviewerDigest;
+    const expected = review[credential];
     if (!token || digest(token) !== expected) throw new AgentReviewError('forbidden', 'Invalid review credentials');
     return review;
   }
@@ -56,7 +58,7 @@ export function createAgentReviews(dependencies: Dependencies) {
 
   function edit<T>(id: string, token: string, mutate: (review: ReviewSession) => T): Promise<T> {
     return serialize(id, async () => {
-      const review = await load(id, 'reviewer', token);
+      const review = await load(id, 'reviewerDigest', token);
       requireOpen(review);
       const value = mutate(review);
       await storage.save(review);
@@ -66,7 +68,7 @@ export function createAgentReviews(dependencies: Dependencies) {
 
   async function delivery(id: string, token: string): Promise<AgentWait> {
     return serialize(id, async () => {
-      const review = await load(id, 'agent', token);
+      const review = await load(id, 'agentDigest', token);
       if (review.closed) return { kind: 'closed', reviewId: id };
       const batch = activeBatch(review);
       if (!batch) return { kind: 'pending' };
@@ -94,16 +96,16 @@ export function createAgentReviews(dependencies: Dependencies) {
       return { reviewId: review.id, agentToken, reviewerToken };
     },
     async inspect(id: string, token: string) {
-      return publicReview(await load(id, 'reviewer', token));
+      return publicReview(await load(id, 'reviewerDigest', token));
     },
     async checkRepo(id: string, token: string, repoId: string) {
-      if ((await load(id, 'reviewer', token)).repoId !== repoId) {
+      if ((await load(id, 'reviewerDigest', token)).repoId !== repoId) {
         throw new AgentReviewError('missing', 'Review does not belong to this repository');
       }
     },
     snapshot(id: string, token: string) {
       return serialize(id, async () => {
-        const review = await load(id, 'reviewer', token);
+        const review = await load(id, 'reviewerDigest', token);
         const { files, branch } = await capture(review.repoPath);
         const viewed = currentViewed(review.viewed, files);
         if (viewed !== review.viewed) {
@@ -132,7 +134,7 @@ export function createAgentReviews(dependencies: Dependencies) {
     },
     send(id: string, token: string, commentIds: string[]) {
       return serialize(id, async () => {
-        const review = await load(id, 'reviewer', token);
+        const review = await load(id, 'reviewerDigest', token);
         requireOpen(review);
         const ids = Array.from(new Set(commentIds)).sort();
         const existing = activeBatch(review);
@@ -159,7 +161,7 @@ export function createAgentReviews(dependencies: Dependencies) {
       });
     },
     async wait(id: string, token: string, signal: AbortSignal): Promise<AgentWait> {
-      await load(id, 'agent', token);
+      await load(id, 'agentDigest', token);
       if (signal.aborted) return { kind: 'pending' };
       if (waiting.has(id)) throw new AgentReviewError('conflict', 'Another agent is already waiting for this review');
       let wake!: () => void;
@@ -180,7 +182,7 @@ export function createAgentReviews(dependencies: Dependencies) {
     },
     submit(id: string, token: string, batchId: string, input: AgentReplyInput[]): Promise<AgentSubmission> {
       return serialize(id, async () => {
-        const review = await load(id, 'agent', token);
+        const review = await load(id, 'agentDigest', token);
         const batch = review.batches.find(candidate => candidate.id === batchId);
         if (!batch) throw new AgentReviewError('missing', 'Unknown batch');
         const replies = sortedReplies(input);
@@ -205,7 +207,7 @@ export function createAgentReviews(dependencies: Dependencies) {
     },
     close(id: string, token: string) {
       return serialize(id, async () => {
-        const review = await load(id, 'reviewer', token);
+        const review = await load(id, 'reviewerDigest', token);
         if (!review.closed) {
           review.closed = true;
           await storage.save(review);

@@ -7,8 +7,8 @@ import { join, resolve } from 'node:path';
 const root = resolve(import.meta.dirname, '..');
 type Environment = { repo: string; data: string; url: string };
 const test = base.extend<{ environment: Environment }>({
-  environment: async ({}, runScenario) => {
-    const dir = await mkdtemp(join(tmpdir(), 'reviewer-browser-'));
+  environment: async ({ browserName }, runScenario) => {
+    const dir = await mkdtemp(join(tmpdir(), `reviewer-${browserName}-`));
     const repo = join(dir, 'repo');
     const data = join(dir, 'data');
     let server: ChildProcess | undefined;
