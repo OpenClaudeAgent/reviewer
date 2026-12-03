@@ -1,0 +1,38 @@
+{
+  "comments": [
+    "src/server/anchor.ts",
+    "src/shared/prompt.ts",
+    "src/web/draft.ts",
+    "src/web/lifecycle.ts",
+    "src/web/placement.ts",
+    "src/web/components/CommentBox.tsx",
+    "src/web/components/CommentThread.tsx",
+    "src/web/components/LineAction.tsx"
+  ],
+  "diff": [
+    "src/server/git.ts",
+    "src/server/parse.ts",
+    "src/web/highlight.ts",
+    "src/web/pairLines.ts",
+    "src/web/components/DiffView.tsx",
+    "src/web/components/FileFrame.tsx",
+    "src/web/components/FileList.tsx",
+    "src/web/components/LazyBody.tsx",
+    "src/web/components/SplitFile.tsx",
+    "src/web/components/UnifiedFile.tsx",
+    "src/web/components/LineHint.tsx"
+  ],
+  "persistence": ["src/server/store.ts"],
+  "server": ["src/server/app.ts", "src/server/cli.ts", "src/server/watch.ts"],
+  "session": [
+    "src/web/App.tsx",
+    "src/web/api.ts",
+    "src/web/main.tsx",
+    "src/web/action.ts",
+    "src/web/latest.ts",
+    "src/web/review-context.ts",
+    "src/web/components/Toolbar.tsx"
+  ],
+  "theme": ["src/web/useTheme.ts"],
+  "sharedTypes": ["src/shared/types.ts"]
+}

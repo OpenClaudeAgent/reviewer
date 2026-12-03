@@ -30,3 +30,19 @@ npm run build     # builds the web page into dist/web
 ```
 
 There is no separate dev server for the page: after changing `src/web`, run `npm run build` and reload. The local API only accepts requests from its own address (`127.0.0.1` or `localhost` on its port), which keeps other web pages from reading your code through the browser.
+
+## Validation
+
+Use the Node version in `.node-version` and the npm version in `package.json`.
+Run `npm ci` and then `npm run validate`. The command checks TypeScript and
+typed Oxlint, proves the three required lint rules with fault and control
+fixtures, builds the browser app, and runs Vitest with V8 coverage.
+
+The module coverage report is written to `coverage/modules.md`, with exact
+counts in `coverage/modules.json` and per-file details in `coverage/`.
+GitHub Actions publishes the module table and uploads the coverage and JUnit
+reports. Assign every new production TypeScript file to a module in
+`scripts/coverage-modules.json`. The initial floors in
+`scripts/coverage-baseline.json` come from commit `3235f19`. New modules need
+90% for each applicable metric. Raise the baseline as coverage improves until
+each module reaches at least 90% on statements, branches, functions and lines.

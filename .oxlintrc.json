@@ -1,0 +1,21 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "react"],
+  "rules": {
+    "typescript/no-floating-promises": "error",
+    "react/rules-of-hooks": "error"
+  },
+  "overrides": [
+    {
+      "files": ["src/domain/**", "src/server/domain/**", "src/server/anchor.ts", "src/server/parse.ts"],
+      "rules": {
+        "no-restricted-imports": ["error", {
+          "patterns": [{
+            "group": ["**/app", "**/app.*", "app", "app.*"],
+            "message": "Domain modules must not depend on the HTTP adapter."
+          }]
+        }]
+      }
+    }
+  ]
+}
