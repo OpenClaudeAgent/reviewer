@@ -34,5 +34,5 @@ export function isComment(value: unknown): value is Comment {
   if (!isRecord(value) || !decodeCommentInput(value)) return false;
   const { id, status, outdated, createdAt } = value;
   return isNonemptyString(id) && isNonemptyString(createdAt) && Number.isFinite(Date.parse(createdAt))
-    && typeof outdated === 'boolean' && (status === 'open' || status === 'sent' || status === 'resolved');
+    && typeof outdated === 'boolean' && (status === 'open' || status === 'sent' || status === 'answered' || status === 'resolved');
 }

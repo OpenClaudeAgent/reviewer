@@ -45,6 +45,17 @@
     "src/web/view-model.ts",
     "src/web/components/Toolbar.tsx"
   ],
+  "agentReview": [
+    "src/application/agent-review.ts",
+    "src/domain/agent-review.ts",
+    "src/server/agent-cli.ts",
+    "src/server/agent-client.ts",
+    "src/server/agent-daemon.ts",
+    "src/server/agent-json.ts",
+    "src/server/agent-routes.ts",
+    "src/server/agent-store.ts",
+    "src/shared/agent-contract.ts"
+  ],
   "theme": ["src/web/useTheme.ts"],
   "httpContract": ["src/shared/review-value.ts", "src/web/review-response.ts"],
   "sharedTypes": ["src/shared/types.ts", "src/shared/review-contract.ts"]

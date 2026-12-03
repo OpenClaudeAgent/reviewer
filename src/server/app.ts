@@ -1,14 +1,21 @@
 import http from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import type { AddressInfo } from 'node:net';
+import { createAgentReviews } from '../application/agent-review';
+import { AgentReviewError } from '../domain/agent-review';
+import { reanchor } from '../domain/anchor';
+import { createAgentRoutes } from './agent-routes';
+import { AgentStorageError } from './agent-json';
+import { createAgentReviewStorage } from './agent-store';
+import { parseDiff } from './parse';
 import { createReviewUseCases, type ReviewStorage } from '../application/review';
 import type { CommentStatusAction } from '../domain/comment';
 import type { Query, RepoInfo, ReviewErrorResponse } from '../shared/review-contract';
 import type { CommentStatus } from '../shared/types';
-import { assertGitRepo, reviewGit, ReviewerError } from './git';
+import { assertGitRepo, currentBranch, getRawDiff, reviewGit, ReviewerError } from './git';
 import { createRegistry } from './registry';
 import { decodeCommentInput, isNonemptyString, isRecord } from '../shared/review-value';
 import { ReviewStorageError } from './review-json';
@@ -20,9 +27,9 @@ const statusActions = {
   sent: 'confirmCopy',
   resolved: 'resolve',
   open: 'reopen',
-} satisfies Record<CommentStatus, CommentStatusAction>;
+} satisfies Record<Exclude<CommentStatus, 'answered'>, CommentStatusAction>;
 
-function isCommentStatus(value: unknown): value is CommentStatus {
+function isCommentStatus(value: unknown): value is keyof typeof statusActions {
   return typeof value === 'string' && Object.hasOwn(statusActions, value);
 }
 
@@ -42,6 +49,7 @@ export function createApp(opts: {
   webDir?: string;
   storage?: ReviewStorage;
   startWatch?: StartWatch;
+  agentWaitMs?: number;
 }) {
   const webDir = opts.webDir ?? resolve(import.meta.dirname, '../../dist/web');
   const reviews = createReviewUseCases(reviewGit, opts.storage ?? createStore(opts.dataDir), () => ({
@@ -91,6 +99,25 @@ export function createApp(opts: {
     return value;
   }
 
+  const agentRoutes = createAgentRoutes({
+    reviews: createAgentReviews({
+      storage: createAgentReviewStorage(opts.dataDir),
+      async capture(path) {
+        const [patch, branch] = await Promise.all([getRawDiff(path, 'uncommitted'), currentBranch(path)]);
+        return { patch, branch, files: parseDiff(patch) };
+      },
+      reanchor,
+      newId: randomUUID,
+      now: () => new Date().toISOString(),
+      issueToken: () => randomBytes(32).toString('base64url'),
+      digest: token => createHash('sha256').update(token).digest('hex'),
+      waitMs: opts.agentWaitMs,
+    }),
+    registerRepo: registry.register,
+    readBody,
+    send,
+  });
+
   function queryFor(url: URL): Query {
     const mode = url.searchParams.get('mode') ?? 'uncommitted';
     const base = url.searchParams.get('base') ?? undefined;
@@ -131,6 +158,8 @@ export function createApp(opts: {
 
     if (!pathname.startsWith('/api/')) return serveStatic(pathname, res);
 
+    if (pathname.startsWith('/api/agent/')) return agentRoutes.protocol(req, res, url);
+
     if (pathname === '/api/repos') {
       if (method === 'GET') return send(res, 200, registry.list());
       if (method === 'POST') {
@@ -148,6 +177,9 @@ export function createApp(opts: {
 
     if (rest === 'events' && method === 'GET') return subscribe(repo, res);
     if (rest === 'branches' && method === 'GET') return send(res, 200, await reviews.listBranches(repo.path));
+
+    const agentReview = url.searchParams.get('review');
+    if (agentReview !== null) return agentRoutes.review(req, res, repo.id, rest, agentReview);
 
     const query = queryFor(url);
     if (rest === 'diff' && method === 'GET') return send(res, 200, await reviews.readReview(repo.path, query));
@@ -191,6 +223,11 @@ export function createApp(opts: {
       if (res.headersSent) return res.end();
       const error = e instanceof Error ? e.message : String(e);
       const reply = (status: number, code: string) => send(res, status, { error, code } satisfies ReviewErrorResponse);
+      if (e instanceof AgentReviewError) {
+        const statuses = { invalid: 400, forbidden: 403, missing: 404, conflict: 409 };
+        return reply(statuses[e.kind], `agent_review_${e.kind}`);
+      }
+      if (e instanceof AgentStorageError) return reply(500, 'agent_review_storage_invalid');
       if (e instanceof HttpError) return reply(e.status, e.code);
       if (e instanceof ReviewStorageError) return reply(e.code === 'review_unsupported_version' ? 409 : 500, e.code);
       if (e instanceof ReviewerError) return reply(400, 'git_error');
