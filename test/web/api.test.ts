@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { api } from '../../src/web/api';
+import { api, subscribe } from '../../src/web/api';
+import type { Query } from '../../src/shared/review-contract';
+import { diffResponse, lineComment, unsupportedReview } from '../fixtures/review-http';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -13,4 +15,128 @@ it('sends only the copied comment IDs to the selected comparison', async () => {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ ids: ['a', 'b'], status: 'sent' }),
   });
+});
+
+const query: Query = { mode: 'uncommitted' };
+const file = diffResponse.files[0];
+const hunk = file.hunks[0];
+const withHunk = (patch: Record<string, unknown>) => ({ ...file, hunks: [{ ...hunk, ...patch }] });
+const withLine = (line: unknown) => withHunk({ lines: [line] });
+const whenFetchReturns = (response: Response) => {
+  const fetch = vi.fn(async () => response);
+  vi.stubGlobal('fetch', fetch);
+  return fetch;
+};
+
+it('loads the shared HTTP snapshot including the line anchor', async () => {
+  const fetch = whenFetchReturns(Response.json(diffResponse));
+  await expect(api.diff('repo', query)).resolves.toEqual(diffResponse);
+  expect(fetch).toHaveBeenCalledWith('/api/repos/repo/diff?mode=uncommitted', undefined);
+});
+
+it('loads the shared HTTP error with its message and machine-readable code', async () => {
+  whenFetchReturns(Response.json(unsupportedReview.body, { status: unsupportedReview.status }));
+  await expect(api.diff('repo', query)).rejects.toMatchObject({
+    status: unsupportedReview.status, code: unsupportedReview.body.code, message: unsupportedReview.body.error,
+  });
+});
+
+it.each([
+  [Response.json({ error: 'Legacy message' }, { status: 400 }), 'Legacy message', 400],
+  [Response.json({ error: true, code: 1 }, { status: 400, statusText: 'Bad Request' }), 'Bad Request', 400],
+  [new Response('not JSON', { status: 500 }), 'HTTP 500', 500],
+] as const)('keeps HTTP error messages usable across older servers and proxies', async (response, message, status) => {
+  whenFetchReturns(response);
+  await expect(api.diff('repo', query)).rejects.toMatchObject({ message, status, code: undefined });
+});
+
+it.each<readonly [string, unknown]>([
+  ['no snapshot', null],
+  ['invalid branch', { ...diffResponse, branch: null }],
+  ['non-array files', { ...diffResponse, files: {} }],
+  ['non-array comments', { ...diffResponse, comments: {} }],
+  ['invalid comment', { ...diffResponse, comments: [{ ...lineComment, anchor: undefined }] }],
+  ['non-record marks', { ...diffResponse, viewed: [] }],
+  ['invalid mark', { ...diffResponse, viewed: { 'a.txt': 7 } }],
+  ...[
+    null,
+    { ...file, path: '' },
+    { ...file, oldPath: 1 },
+    { ...file, status: 'changed' },
+    { ...file, added: 1.25 },
+    { ...file, removed: -1 },
+    { ...file, collapsedByDefault: null },
+    { ...file, hash: 8 },
+    { ...file, hunks: false },
+    { ...file, hunks: [null] },
+    withHunk({ header: '' }),
+    withHunk({ lines: null }),
+    withLine(null),
+    withLine({ kind: 'add', text: null, newNo: 1 }),
+    withLine({ kind: 'add', text: 'x', oldNo: 1, newNo: 1 }),
+    withLine({ kind: 'add', text: 'x' }),
+    withLine({ kind: 'del', text: 'x', newNo: 1 }),
+    withLine({ kind: 'del', text: 'x', oldNo: 1, newNo: 1 }),
+    withLine({ kind: 'context', text: 'x', oldNo: 1 }),
+    withLine({ kind: 'context', text: 'x', newNo: 1 }),
+    withLine({ kind: 'other', text: 'x' }),
+  ].map((invalid, index) => [`malformed file case ${index + 1}`, { ...diffResponse, files: [invalid] }] as const),
+])('rejects success with %s before application state can consume it', async (_label, body) => {
+  whenFetchReturns(Response.json(body));
+  await expect(api.diff('repo', query)).rejects.toThrow('Reviewer server returned an invalid response.');
+});
+
+it('accepts old and new line numbers together for context lines and optional original file paths', async () => {
+  const body = {
+    ...diffResponse,
+    files: [{ ...withLine({ kind: 'context', text: 'x', oldNo: 1, newNo: 1 }), oldPath: 'old.txt' }],
+    viewed: { 'a.txt': file.hash },
+  };
+  whenFetchReturns(Response.json(body));
+  await expect(api.diff('repo', query)).resolves.toEqual(body);
+});
+
+it('rejects an unreadable success response', async () => {
+  whenFetchReturns(new Response('<html>unexpected content</html>'));
+  await expect(api.diff('repo', query)).rejects.toThrow('Reviewer server returned an invalid response.');
+});
+
+it.each([
+  ['repository list', () => api.repos(), [{ id: 'repo', path: '/repo', name: 'repo' }], [{ id: 'repo' }]],
+  ['registration', () => api.addRepo('/repo'), { id: 'repo' }, { id: false }],
+  ['branches', () => api.branches('repo'), { local: ['main'], remote: [], defaultBase: 'main' }, { local: ['main'], remote: [], defaultBase: 1 }],
+  ['empty branches', () => api.branches('repo'), { local: [], remote: [], defaultBase: null }, { local: [], remote: null, defaultBase: null }],
+  ['new comment', () => api.addComment('repo', query, lineComment), lineComment, { id: true }],
+  ['edited comment', () => api.editComment('repo', query, 'legacy-line', 'edited'), lineComment, { id: true }],
+  ['missing edited comment', () => api.editComment('repo', query, 'missing', 'edited'), null, false],
+  ['delete', () => api.deleteComment('repo', query, 'legacy-line'), { ok: true }, { ok: false }],
+  ['view mark', () => api.setViewed('repo', query, 'a.txt', null), { ok: true }, null],
+] as const)('validates the success contract for %s', async (_label, invoke, valid, invalid) => {
+  whenFetchReturns(Response.json(valid));
+  await expect(invoke()).resolves.toEqual(valid);
+  whenFetchReturns(Response.json(invalid));
+  await expect(invoke()).rejects.toThrow('Reviewer server returned an invalid response.');
+});
+
+it('handles initial/reopened and changed event notifications and closes the stream', () => {
+  const connections: EventTarget[] = [];
+  const close = vi.fn();
+  const urls: string[] = [];
+  vi.stubGlobal('EventSource', class extends EventTarget {
+    constructor(url: string) {
+      super();
+      urls.push(url);
+      connections.push(this);
+    }
+    close = close;
+  });
+  const onChange = vi.fn();
+  const stop = subscribe('repo', onChange);
+  expect(urls).toEqual(['/api/repos/repo/events']);
+  connections[0].dispatchEvent(new Event('open'));
+  connections[0].dispatchEvent(new Event('changed'));
+  connections[0].dispatchEvent(new Event('open'));
+  expect(onChange).toHaveBeenCalledTimes(3);
+  stop();
+  expect(close).toHaveBeenCalledOnce();
 });

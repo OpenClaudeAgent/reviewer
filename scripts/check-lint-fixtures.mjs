@@ -35,6 +35,27 @@ export function Component({ show }: { show: boolean }) {
     control: "import type { Mode } from '../../shared/types';\nexport type { Mode };",
   },
   {
+    folder: 'src/application',
+    filename: 'storage-adapter.ts',
+    diagnostic: 'eslint(no-restricted-imports)',
+    fault: "import '../../server/store';",
+    control: "import type { ReviewStorage } from '../review';\nexport type { ReviewStorage };",
+  },
+  {
+    folder: 'src/domain',
+    filename: 'platform-storage.ts',
+    diagnostic: 'eslint(no-restricted-imports)',
+    fault: "import 'node:fs/promises';",
+    control: "import type { Mode } from '../../shared/types';\nexport type { Mode };",
+  },
+  {
+    folder: 'src/domain',
+    filename: 'framework.ts',
+    diagnostic: 'eslint(no-restricted-imports)',
+    fault: "import 'preact';",
+    control: "import type { Comment } from '../../shared/types';\nexport type { Comment };",
+  },
+  {
     folder: 'src/web/components',
     filename: 'network-import.tsx',
     diagnostic: 'eslint(no-restricted-imports)',

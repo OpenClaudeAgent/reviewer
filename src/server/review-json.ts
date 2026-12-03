@@ -1,6 +1,5 @@
 import type { ReviewData } from '../application/review';
-import type { Comment } from '../shared/types';
-import { decodeCommentInput, isNonemptyString, isRecord } from './decode';
+import { isComment, isNonemptyString, isRecord } from '../shared/review-value';
 
 export type ReviewStorageErrorCode = 'review_invalid' | 'review_unsupported_version' | 'review_access_denied' | 'review_io_error';
 
@@ -8,13 +7,6 @@ export class ReviewStorageError extends Error {
   constructor(public code: ReviewStorageErrorCode, message: string, cause?: unknown) {
     super(message, { cause });
   }
-}
-
-function isComment(value: unknown): value is Comment {
-  if (!isRecord(value) || !decodeCommentInput(value)) return false;
-  const { id, status, outdated, createdAt } = value;
-  return isNonemptyString(id) && isNonemptyString(createdAt) && Number.isFinite(Date.parse(createdAt))
-    && typeof outdated === 'boolean' && (status === 'open' || status === 'sent' || status === 'resolved');
 }
 
 function invalid(): never {
