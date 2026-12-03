@@ -28,3 +28,5 @@ Comments and "viewed" ticks are stored in `~/Library/Application Support/reviewe
 npm test          # unit and API tests
 npm run build     # builds the web page into dist/web
 ```
+
+There is no separate dev server for the page: after changing `src/web`, run `npm run build` and reload. The local API only accepts requests from its own address (`127.0.0.1` or `localhost` on its port), which keeps other web pages from reading your code through the browser.

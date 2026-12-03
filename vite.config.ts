@@ -4,6 +4,7 @@ import preact from '@preact/preset-vite';
 export default defineConfig({
   root: 'src/web',
   plugins: [preact()],
+  // No dev proxy on purpose: the API only accepts requests that come from its own address
+  // (protection against DNS rebinding), so the page is always served by the Reviewer server itself.
   build: { outDir: '../../dist/web', emptyOutDir: true },
-  server: { proxy: { '/api': 'http://127.0.0.1:51000' } },
 });
