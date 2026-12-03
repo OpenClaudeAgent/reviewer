@@ -1,0 +1,82 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import type { AgentReview } from '../../src/shared/agent-contract';
+import { createSession, type SessionClient } from '../../src/web/session';
+
+const api = vi.hoisted(() => ({ inspect: vi.fn(), send: vi.fn(), close: vi.fn() }));
+vi.mock('../../src/web/agent-client', () => ({ createAgentClient: () => api }));
+import { App } from '../../src/web/App';
+
+afterEach(() => { cleanup(); sessionStorage.clear(); localStorage.clear(); history.replaceState(null, '', '/'); vi.clearAllMocks(); });
+function harness() {
+  const comment = { id: 'one', scope: 'overall' as const, text: 'Feedback', status: 'open' as const, outdated: false, createdAt: '2026-01-01' };
+  const agent: AgentReview = { id: 'review', repoId: 'repo', closed: false, activeBatchId: null, revisions: [], replies: [] };
+  const client: SessionClient = {
+    repos: vi.fn().mockResolvedValue([{ id: 'repo', path: '/repo', name: 'Repository' }]),
+    branches: vi.fn().mockResolvedValue({ local: [], remote: [], defaultBase: null }),
+    diff: vi.fn().mockResolvedValue({ branch: 'main', files: [], comments: [comment], viewed: {} }),
+    subscribe: vi.fn().mockReturnValue(vi.fn()), addRepo: vi.fn(), addComment: vi.fn(), editComment: vi.fn(),
+    deleteComment: vi.fn(), changeCommentStatus: vi.fn(), setViewed: vi.fn(),
+  };
+  history.replaceState(null, '', '/?repo=repo&review=review#reviewer=secret');
+  api.inspect.mockResolvedValue(agent); api.send.mockResolvedValue({ batchId: 'batch', revisionId: 'revision' }); api.close.mockResolvedValue({ closed: true });
+  render(<App session={createSession(client)} />);
+  return { client, agent };
+}
+it('keeps the capability in tab storage and sends only visible open comments', async () => {
+  const { agent } = harness();
+  await screen.findByText('Feedback');
+  expect(location.hash).toBe(''); expect(sessionStorage.getItem('reviewer.agent.review')).toBe('secret');
+  expect(screen.queryByText('Copy as prompt (1)')).toBeNull(); expect(screen.queryByLabelText('Repo')).toBeNull();
+  api.inspect.mockResolvedValue({ ...agent, activeBatchId: 'batch' });
+  fireEvent.click(screen.getByRole('button', { name: 'Send to agent (1)' }));
+  await waitFor(() => expect(api.send).toHaveBeenCalledWith(['one']));
+  await screen.findByText(/waiting for agent/);
+  expect((screen.getByRole('button', { name: 'Send to agent (1)' }) as HTMLButtonElement).disabled).toBe(true);
+});
+it('shows an error for a failed send, allows retry, and renders closed reviews read-only', async () => {
+  const { agent } = harness();
+  await screen.findByText('Feedback');
+  api.send.mockRejectedValueOnce(new Error('Network failed'));
+  fireEvent.click(screen.getByRole('button', { name: 'Send to agent (1)' }));
+  await screen.findByRole('alert'); expect(screen.getByRole('alert').textContent).toContain('Network failed');
+  api.inspect.mockResolvedValue({ ...agent, closed: true });
+  fireEvent.click(screen.getByText('Close review'));
+  await screen.findByText(/Agent review.*closed/);
+  expect((screen.getByText('General comment') as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByText('Close review') as HTMLButtonElement).disabled).toBe(true);
+});
+it('requests the original capability when a reviewer link has no token', () => {
+  history.replaceState(null, '', '/?repo=repo&review=missing');
+  render(<App />);
+  expect(screen.getByText(/missing its reviewer token/)).toBeTruthy();
+  expect(api.inspect).not.toHaveBeenCalled();
+});
+it('renders replies under their matching thread and preserves review status actions', async () => {
+  const { agent } = harness();
+  api.inspect.mockResolvedValue({ ...agent, replies: [
+    { id: 'reply', commentId: 'one', batchId: 'batch', revisionId: 'revision', text: 'Applied change', author: 'agent' },
+    { id: 'unrelated', commentId: 'other', batchId: 'batch', revisionId: 'revision', text: 'Different thread', author: 'agent' },
+  ] });
+  await waitFor(() => expect(api.inspect).toHaveBeenCalled());
+  // A later inspection discovers replies even when no Git event is received.
+  await screen.findByText('Applied change', {}, { timeout: 4000 });
+  expect(screen.queryByText('Different thread')).toBeNull();
+  expect(screen.getByText('Agent')).toBeTruthy();
+  expect(screen.getByText('Resolve')).toBeTruthy();
+});
+it('reports an inspection error and keeps actions disabled until the review is known', async () => {
+  history.replaceState(null, '', '/?repo=repo&review=review#reviewer=secret');
+  api.inspect.mockRejectedValue(new Error('Review unavailable'));
+  const client: SessionClient = {
+    repos: vi.fn().mockResolvedValue([{ id: 'repo', path: '/repo', name: 'Repository' }]),
+    branches: vi.fn().mockResolvedValue({ local: [], remote: [], defaultBase: null }),
+    diff: vi.fn().mockResolvedValue({ branch: 'main', files: [], comments: [], viewed: {} }),
+    subscribe: vi.fn().mockReturnValue(vi.fn()), addRepo: vi.fn(), addComment: vi.fn(), editComment: vi.fn(), deleteComment: vi.fn(), changeCommentStatus: vi.fn(), setViewed: vi.fn(),
+  };
+  render(<App session={createSession(client)} />);
+  expect((screen.getByText('Close review') as HTMLButtonElement).disabled).toBe(true);
+  await screen.findByText('Review unavailable');
+  expect((screen.getByRole('button', { name: /Send to agent/ }) as HTMLButtonElement).disabled).toBe(true);
+});
