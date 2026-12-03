@@ -6,6 +6,7 @@ const file: FileDiff = {
   path: 'a.txt', status: 'modified', hash: 'current', added: 1, removed: 0, collapsedByDefault: false,
   hunks: [{ header: '@@', lines: [{ kind: 'add', newNo: 3, text: 'two' }] }],
 };
+const changedFile = { ...file, path: 'changed.txt', hash: 'new-hash' };
 const branchQuery = { mode: 'branch', base: 'main' } as const;
 const workingQuery = { mode: 'uncommitted' } as const;
 const repo = '/memory';
@@ -16,7 +17,7 @@ function setup(data = initial()) {
   const database = (repo: string, key: ReviewKey) => JSON.stringify([repo, key]);
   const git: ReviewGit = {
     currentBranch: vi.fn().mockResolvedValue('feature'),
-    readDiff: vi.fn().mockResolvedValue([file]),
+    readDiff: vi.fn().mockResolvedValue([file, changedFile]),
     listBranches: vi.fn().mockResolvedValue({ local: ['main'], remote: [], defaultBase: 'main' }),
   };
   const writes = vi.fn();
@@ -38,13 +39,13 @@ function setup(data = initial()) {
 
 describe('review use cases with in-memory ports', () => {
   it('reads branch data, projects moved anchors and writes only stale view marks', async () => {
-    const { git, review, writes } = setup(initial({ 'a.txt': 'current', 'gone.txt': 'previous' }));
+    const { git, review, writes } = setup(initial({ 'a.txt': 'current', 'changed.txt': 'old-hash', 'gone.txt': 'previous' }));
     const anchor: Anchor = { path: 'a.txt', side: 'new', startLine: 1, endLine: 1, code: ['two'] };
     const comment = await review.addComment(repo, branchQuery, { scope: 'line', text: 'review', anchor });
     writes.mockClear();
 
     expect(await review.readReview(repo, branchQuery)).toEqual({
-      files: [file], branch: 'feature', viewed: { 'a.txt': 'current' },
+      files: [file, changedFile], branch: 'feature', viewed: { 'a.txt': 'current' },
       comments: [{ ...comment, anchor: { ...anchor, startLine: 3, endLine: 3 } }],
     });
     expect(git.readDiff).toHaveBeenCalledWith(repo, branchQuery);
