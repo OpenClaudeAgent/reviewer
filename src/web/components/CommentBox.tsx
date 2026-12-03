@@ -9,10 +9,16 @@ export function CommentBox(props: {
 }) {
   const [text, setText] = useState(props.initial ?? '');
   const ref = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => ref.current?.focus(), []);
+  const boxRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Focus without the browser's own scrolling, then scroll the whole box into view; the CSS scroll
+    // margin keeps it clear of the sticky top bar and file header.
+    ref.current?.focus({ preventScroll: true });
+    boxRef.current?.scrollIntoView({ block: 'nearest' });
+  }, []);
   const ok = text.trim().length > 0;
   return (
-    <div class="comment-box">
+    <div class="comment-box" ref={boxRef}>
       <textarea
         ref={ref}
         rows={3}
