@@ -1,0 +1,101 @@
+import { test as base, expect } from '@playwright/test';
+import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+const root = resolve(import.meta.dirname, '..');
+type Environment = { repo: string; data: string; url: string };
+const test = base.extend<{ environment: Environment }>({
+  environment: async ({}, use) => {
+    const dir = await mkdtemp(join(tmpdir(), 'reviewer-browser-'));
+    const repo = join(dir, 'repo');
+    const data = join(dir, 'data');
+    let server: ChildProcess | undefined;
+    try {
+      await mkdir(repo);
+      const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, stdio: 'pipe' });
+      git('init', '-q');
+      git('config', 'user.name', 'Reviewer Test');
+      git('config', 'user.email', 'reviewer@example.test');
+      await writeFile(join(repo, 'example.txt'), 'first line\noriginal line\nlast line\n');
+      git('add', 'example.txt');
+      git('commit', '-qm', 'Initial');
+      await writeFile(join(repo, 'example.txt'), 'first line\nchanged line\nlast line\n');
+      server = spawn(join(root, 'bin/review'), [repo, '--no-open'], {
+        cwd: root, env: { ...process.env, REVIEWER_DATA_DIR: data }, stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      const url = await new Promise<string>((resolveUrl, reject) => {
+        let output = '';
+        const timer = setTimeout(() => reject(new Error(`CLI did not start: ${output}`)), 15_000);
+        const collect = (chunk: Buffer) => {
+          output += chunk.toString();
+          const match = output.match(/Reviewer: (http:\/\/\S+)/);
+          if (match) { clearTimeout(timer); resolveUrl(match[1]); }
+        };
+        server!.stdout!.on('data', collect);
+        server!.stderr!.on('data', collect);
+        server!.once('error', (error) => { clearTimeout(timer); reject(error); });
+        server!.once('exit', (code) => { clearTimeout(timer); reject(new Error(`CLI exited (${code}): ${output}`)); });
+      });
+      await use({ repo, data, url });
+    } finally {
+      if (server && server.exitCode === null && server.signalCode === null) {
+        const stopped = new Promise<void>((done) => server!.once('exit', () => done()));
+        server.kill('SIGTERM');
+        await stopped;
+      }
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+});
+
+test('line comment keeps its anchor through editing and the comment lifecycle', async ({ page, context, environment }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto(environment.url);
+  await expect(page.getByText('changed line', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Comment on new line 2' }).click();
+  await page.locator('textarea').fill('Original comment');
+  await page.getByRole('button', { name: 'Add comment' }).click();
+  const comment = page.locator('.comment').filter({ hasText: 'Original comment' });
+  await expect(comment).toContainText('line 2');
+  await comment.getByRole('button', { name: 'Edit' }).click();
+  await page.locator('.comment textarea').fill('Edited comment');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Edited comment', { exact: true })).toBeVisible();
+  await page.reload();
+  const edited = page.locator('.comment').filter({ hasText: 'Edited comment' });
+  await expect(edited).toContainText('line 2');
+  await expect(edited.locator('.warn')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Copy as prompt (1)' }).click();
+  await expect(edited).toContainText('sent');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('Edited comment');
+  await edited.getByRole('button', { name: 'Resolve' }).click();
+  await expect(edited).toHaveCount(0);
+  await page.getByLabel('Show resolved').check();
+  await expect(edited).toContainText('resolved');
+  await edited.getByRole('button', { name: 'Reopen' }).click();
+  await expect(edited).not.toContainText('resolved');
+  await expect(page.getByRole('button', { name: 'Copy as prompt (1)' })).toBeEnabled();
+  await edited.getByRole('button', { name: 'Delete' }).click();
+  await expect(edited).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText('Edited comment', { exact: true })).toHaveCount(0);
+  // Verify that the real server persisted the deletion in the isolated data directory.
+  const files = await import('node:fs/promises').then((fs) => fs.readdir(join(environment.data, 'repos')));
+  const stored = JSON.parse(await readFile(join(environment.data, 'repos', files[0]), 'utf8'));
+  expect(stored.comments).toHaveLength(0);
+});
+
+test('a Git change refreshes the diff while preserving the draft', async ({ page, environment }) => {
+  await page.goto(environment.url);
+  await expect(page.getByText('changed line', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Comment on new line 2' }).click();
+  const draft = page.locator('textarea');
+  await draft.fill('Draft survives refresh');
+  await writeFile(join(environment.repo, 'example.txt'), 'first line\nchanged line\nlast line\nnew line from Git\n');
+  await expect(page.getByText('new line from Git', { exact: true })).toBeVisible();
+  await expect(draft).toHaveValue('Draft survives refresh');
+  await page.getByRole('button', { name: 'Add comment' }).click();
+  await expect(page.locator('.comment').filter({ hasText: 'Draft survives refresh' })).toContainText('line 2');
+});
