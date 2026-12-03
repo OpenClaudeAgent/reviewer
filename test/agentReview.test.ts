@@ -304,7 +304,7 @@ it.each([
     const remove = vi.spyOn(signal, 'removeEventListener');
     const settled = vi.fn();
     const wait = service.wait(reviewId, agentToken, signal);
-    void wait.then(settled);
+    void wait.then(settled, settled);
     await vi.advanceTimersByTimeAsync(deadline - 1);
     expect(settled).not.toHaveBeenCalled();
     expect(load).toHaveBeenCalledTimes(2);
@@ -325,23 +325,39 @@ it('queues concurrent changes to one review while permitting changes to a differ
   const save = setup.save.getMockImplementation()!;
   let releaseSave!: () => void;
   const blocked = new Promise<void>(resolve => { releaseSave = resolve; });
-  let markSaving!: () => void;
-  const saving = new Promise<void>(resolve => { markSaving = resolve; });
+  const saving = vi.fn();
   setup.save.mockImplementationOnce(async review => {
-    markSaving();
+    saving(review.id);
     await blocked;
     await save(review);
   });
-  const a = service.addComment(first.reviewId, first.reviewerToken, { scope: 'overall', text: 'First update' });
-  await saving;
-  const b = service.addComment(first.reviewId, first.reviewerToken, { scope: 'overall', text: 'Second update' });
+  const add = (review: typeof first, text: string) =>
+    service.addComment(review.reviewId, review.reviewerToken, { scope: 'overall', text });
+  const firstSettled = vi.fn();
+  const a = add(first, 'First update');
+  void a.then(firstSettled, firstSettled);
   try {
-    await expect(service.addComment(second.reviewId, second.reviewerToken, { scope: 'overall', text: 'Independent' }))
-      .resolves.toMatchObject({ text: 'Independent' });
+    await vi.waitFor(() => {
+      expect(firstSettled).not.toHaveBeenCalled();
+      expect(saving).toHaveBeenCalledExactlyOnceWith(first.reviewId);
+    });
+    const b = add(first, 'Second update');
+    const both = Promise.all([a, b]);
+    const bothSettled = vi.fn();
+    void both.then(bothSettled, bothSettled);
+    const independent = vi.fn();
+    void add(second, 'Independent').then(independent, independent);
+    await vi.waitFor(() => expect(independent).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ text: 'Independent', status: 'open' }),
+    ));
     expect(setup.data.get(first.reviewId)?.comments).toEqual([]);
+    releaseSave();
+    await vi.waitFor(() => expect(bothSettled).toHaveBeenCalledExactlyOnceWith([
+      expect.objectContaining({ text: 'First update', status: 'open' }),
+      expect.objectContaining({ text: 'Second update', status: 'open' }),
+    ]));
+    expect((await service.snapshot(first.reviewId, first.reviewerToken)).comments).toEqual(await both);
   } finally {
     releaseSave();
   }
-  const expected = await Promise.all([a, b]);
-  expect((await service.snapshot(first.reviewId, first.reviewerToken)).comments).toEqual(expected);
 });
