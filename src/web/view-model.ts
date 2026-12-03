@@ -11,7 +11,10 @@ export function reviewViewModel(session: Session, showResolved: boolean) {
   const open = commentsForPrompt(all);
   const repo = state.repos.find((r) => r.id === state.repoId);
   return {
-    ...state, comments, open, repo,
+    ...state,
+    comments,
+    open,
+    repo,
     overall: comments.filter((c) => c.scope === 'overall'),
     gone: state.data ? goneComments(state.data.files, comments) : [],
   };
