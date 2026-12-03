@@ -75,6 +75,14 @@ export async function getRawDiff(repo: string, mode: Mode, base?: string): Promi
   return tracked.stdout + (await untrackedDiff(repo));
 }
 
+export async function currentBranch(repo: string): Promise<string> {
+  try {
+    return (await run(repo, ['symbolic-ref', '--short', 'HEAD'])).stdout.trim() || 'HEAD';
+  } catch {
+    return 'HEAD'; // detached HEAD
+  }
+}
+
 export async function listBranches(
   repo: string,
 ): Promise<{ local: string[]; remote: string[]; defaultBase: string | null }> {

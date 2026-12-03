@@ -1,0 +1,148 @@
+import { describe, it, expect, afterEach } from 'vitest';
+import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createApp } from '../src/server/app';
+import { makeTmpRepo } from './helpers/tmpRepo';
+
+const closers: Array<() => Promise<void>> = [];
+afterEach(async () => {
+  while (closers.length) await closers.pop()!();
+});
+
+async function setup(files: Record<string, string> = { 'a.txt': 'one\n' }) {
+  const repo = await makeTmpRepo(files);
+  const app = createApp({ dataDir: await mkdtemp(join(tmpdir(), 'reviewer-data-')) });
+  const port = await app.start(0);
+  closers.push(() => app.close());
+  const base = `http://127.0.0.1:${port}`;
+  const id = await app.registerRepo(repo.dir);
+  const api = async (path: string, init?: RequestInit) => {
+    const r = await fetch(base + path, init);
+    return { status: r.status, body: await r.json() };
+  };
+  const post = (path: string, body: unknown, method = 'POST') =>
+    api(path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  return { repo, app, base, id, api, post, port };
+}
+
+/** Resolves true if an SSE "changed" event arrives within ms, else false. */
+async function sawChanged(url: string, ms: number, trigger: () => Promise<void>): Promise<boolean> {
+  const ctrl = new AbortController();
+  const res = await fetch(url, { signal: ctrl.signal });
+  const reader = res.body!.getReader();
+  const dec = new TextDecoder();
+  await new Promise((r) => setTimeout(r, 400)); // let the watcher become ready
+  await trigger();
+  const deadline = Date.now() + ms;
+  let seen = false;
+  while (Date.now() < deadline && !seen) {
+    const next = await Promise.race([
+      reader.read(),
+      new Promise<null>((r) => setTimeout(() => r(null), Math.max(1, deadline - Date.now()))),
+    ]);
+    if (next === null) break;
+    if (next.done) break;
+    if (dec.decode(next.value).includes('event: changed')) seen = true;
+  }
+  ctrl.abort();
+  return seen;
+}
+
+describe('app', () => {
+  it('diff endpoint returns files and comments', async () => {
+    const s = await setup();
+    await s.repo.write('a.txt', 'two\n');
+    await s.post(`/api/repos/${s.id}/comments?mode=uncommitted`, { scope: 'overall', text: 'hi' });
+    const r = await s.api(`/api/repos/${s.id}/diff?mode=uncommitted`);
+    expect(r.status).toBe(200);
+    expect(r.body.files.map((f: { path: string }) => f.path)).toEqual(['a.txt']);
+    expect(r.body.comments[0].text).toBe('hi');
+    expect(r.body.branch).toBe('main');
+    expect(r.body.viewed).toEqual({});
+  });
+
+  it('POST /api/repos registers a repo and GET lists it with name', async () => {
+    const s = await setup();
+    const other = await makeTmpRepo({ 'x.txt': 'x\n' });
+    const added = await s.post('/api/repos', { path: other.dir });
+    expect(added.status).toBe(200);
+    const list = await s.api('/api/repos');
+    expect(list.body.find((r: { id: string }) => r.id === added.body.id)).toMatchObject({
+      path: other.dir,
+      name: other.dir.split('/').pop(),
+    });
+  });
+
+  it('POST /api/repos with a non-git path returns 400 with message', async () => {
+    const s = await setup();
+    const dir = await mkdtemp(join(tmpdir(), 'reviewer-nogit-'));
+    const r = await s.post('/api/repos', { path: dir });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/not a git repository/);
+  });
+
+  it('unknown repo id returns 404 with message', async () => {
+    const s = await setup();
+    const r = await s.api('/api/repos/nope/diff?mode=uncommitted');
+    expect(r.status).toBe(404);
+    expect(r.body.error).toMatch(/unknown repo/i);
+  });
+
+  it('bad base returns 400 with message', async () => {
+    const s = await setup();
+    const r = await s.api(`/api/repos/${s.id}/diff?mode=branch&base=nope`);
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/nope/);
+  });
+
+  it('lists branches with a default base', async () => {
+    const s = await setup();
+    const r = await s.api(`/api/repos/${s.id}/branches`);
+    expect(r.body.defaultBase).toBe('main');
+  });
+
+  it('comment CRUD round trip', async () => {
+    const s = await setup();
+    const q = '?mode=uncommitted';
+    const c = (await s.post(`/api/repos/${s.id}/comments${q}`, { scope: 'overall', text: 'a' })).body;
+    await s.post(`/api/repos/${s.id}/comments/${c.id}${q}`, { text: 'b' }, 'PATCH');
+    await s.post(`/api/repos/${s.id}/comments/status${q}`, { ids: [c.id], status: 'sent' });
+    let d = (await s.api(`/api/repos/${s.id}/diff${q}`)).body;
+    expect(d.comments[0]).toMatchObject({ text: 'b', status: 'sent' });
+    await s.api(`/api/repos/${s.id}/comments/${c.id}${q}`, { method: 'DELETE' });
+    d = (await s.api(`/api/repos/${s.id}/diff${q}`)).body;
+    expect(d.comments).toEqual([]);
+  });
+
+  it('viewed tick can be set and cleared', async () => {
+    const s = await setup();
+    await s.repo.write('a.txt', 'two\n');
+    const q = '?mode=uncommitted';
+    const hash = (await s.api(`/api/repos/${s.id}/diff${q}`)).body.files[0].hash;
+    await s.post(`/api/repos/${s.id}/viewed${q}`, { path: 'a.txt', hash });
+    expect((await s.api(`/api/repos/${s.id}/diff${q}`)).body.viewed).toEqual({ 'a.txt': hash });
+    await s.post(`/api/repos/${s.id}/viewed${q}`, { path: 'a.txt', hash: null });
+    expect((await s.api(`/api/repos/${s.id}/diff${q}`)).body.viewed).toEqual({});
+  });
+
+  it('SSE emits changed after a file is edited', async () => {
+    const s = await setup();
+    const seen = await sawChanged(`${s.base}/api/repos/${s.id}/events`, 4000, () => s.repo.write('a.txt', 'edited\n'));
+    expect(seen).toBe(true);
+  });
+
+  it('SSE does not emit for noise inside .git/objects', async () => {
+    const s = await setup();
+    const seen = await sawChanged(`${s.base}/api/repos/${s.id}/events`, 1500, async () => {
+      await mkdir(join(s.repo.dir, '.git', 'objects', 'zz'), { recursive: true });
+      await writeFile(join(s.repo.dir, '.git', 'objects', 'zz', 'noise'), 'x');
+    });
+    expect(seen).toBe(false);
+  });
+
+  it('server listens on loopback only', async () => {
+    const s = await setup();
+    expect(s.app.server.address()).toMatchObject({ address: '127.0.0.1' });
+  });
+});
