@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStore, storeKey } from '../src/server/store';
@@ -65,6 +65,21 @@ describe('store', () => {
     expect((await s.load('/r', key)).viewed).toEqual({ 'a.kt': 'h1' });
     await s.setViewed('/r', key, 'a.kt', null);
     expect((await s.load('/r', key)).viewed).toEqual({});
+  });
+
+  it('allows a later save after a failed write', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'reviewer-data-'));
+    try {
+      const blocked = join(dir, 'blocked');
+      await writeFile(blocked, '');
+      const store = createStore(blocked);
+      await expect(store.addComment('/r', key, input('could not save'))).rejects.toThrow();
+      await rm(blocked);
+      await store.addComment('/r', key, input('saved after retry'));
+      expect((await store.load('/r', key)).comments.map(comment => comment.text)).toEqual(['saved after retry']);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it('concurrent saves do not corrupt the file', async () => {

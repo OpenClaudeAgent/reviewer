@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 const root = resolve(import.meta.dirname, '..');
 type Environment = { repo: string; data: string; url: string };
 const test = base.extend<{ environment: Environment }>({
-  environment: async ({}, use) => {
+  environment: async ({}, runScenario) => {
     const dir = await mkdtemp(join(tmpdir(), 'reviewer-browser-'));
     const repo = join(dir, 'repo');
     const data = join(dir, 'data');
@@ -38,7 +38,7 @@ const test = base.extend<{ environment: Environment }>({
         server!.once('error', (error) => { clearTimeout(timer); reject(error); });
         server!.once('exit', (code) => { clearTimeout(timer); reject(new Error(`CLI exited (${code}): ${output}`)); });
       });
-      await use({ repo, data, url });
+      await runScenario({ repo, data, url });
     } finally {
       if (server && server.exitCode === null && server.signalCode === null) {
         const stopped = new Promise<void>((done) => server!.once('exit', () => done()));

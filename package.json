@@ -11,10 +11,10 @@
     "dev": "tsx src/server/cli.ts",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint --type-aware src test vite.config.ts vitest.config.ts",
+    "lint": "oxlint --type-aware src test vite.config.ts vitest.config.ts e2e playwright.config.ts",
     "lint:fixtures": "node scripts/check-lint-fixtures.mjs",
     "test:coverage": "vitest run --coverage && node scripts/check-coverage.mjs",
-    "validate": "npm run typecheck && npm run lint && npm run lint:fixtures && npm run build && npm run test:coverage",
+    "validate": "npm run typecheck && npm run lint && npm run lint:fixtures && npm run build && npm run test:coverage && npm run test:e2e",
     "test:e2e": "playwright test"
   },
   "devDependencies": {

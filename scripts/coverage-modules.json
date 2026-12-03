@@ -1,9 +1,10 @@
 {
   "comments": [
+    "src/domain/comment.ts",
     "src/server/anchor.ts",
     "src/shared/prompt.ts",
     "src/web/draft.ts",
-    "src/web/lifecycle.ts",
+    "src/web/comment-visibility.ts",
     "src/web/placement.ts",
     "src/web/components/CommentBox.tsx",
     "src/web/components/CommentThread.tsx",

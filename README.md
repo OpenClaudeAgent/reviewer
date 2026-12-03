@@ -34,14 +34,14 @@ There is no separate dev server for the page: after changing `src/web`, run `npm
 ## Validation
 
 Use the Node version in `.node-version` and the npm version in `package.json`.
-Run `npm ci` and then `npm run validate`. The command checks TypeScript and
+Run `npm ci`, `npx playwright install chromium`, and then `npm run validate`. The command checks TypeScript and
 typed Oxlint, proves the three required lint rules with fault and control
-fixtures, builds the browser app, and runs Vitest with V8 coverage.
+fixtures, builds the browser app, runs Vitest with V8 coverage, and runs the Playwright scenarios in Chromium.
 
 The module coverage report is written to `coverage/modules.md`, with exact
 counts in `coverage/modules.json` and per-file details in `coverage/`.
 GitHub Actions publishes the module table and uploads the coverage and JUnit
-reports. Assign every new production TypeScript file to a module in
+reports, Playwright HTML report, and traces retained on failure. Assign every new production TypeScript file to a module in
 `scripts/coverage-modules.json`. The initial floors in
 `scripts/coverage-baseline.json` come from commit `3235f19`. New modules need
 90% for each applicable metric. Raise the baseline as coverage improves until
