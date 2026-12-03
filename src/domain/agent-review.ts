@@ -53,10 +53,11 @@ export function requireOpen(review: ReviewSession) {
 export function changeThread(review: ReviewSession, id: string, command: CommentCommand): Comment | null {
   const index = review.comments.findIndex(comment => comment.id === id);
   const change = applyCommentCommand(review.comments[index], command);
-  if (change.kind === 'missing') return null;
-  if (change.kind === 'deleted') {
-    review.comments.splice(index, 1);
-    delete review.versions[id];
+  if (!('comment' in change)) {
+    if (change.kind === 'deleted') {
+      review.comments.splice(index, 1);
+      delete review.versions[id];
+    }
     return null;
   }
   if (change.kind === 'updated') {

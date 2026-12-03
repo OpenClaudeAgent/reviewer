@@ -3,7 +3,8 @@ import type { createAgentReviews } from '../application/agent-review';
 import { AgentReviewError } from '../domain/agent-review';
 import type { CommentStatusAction } from '../domain/comment';
 import type { AgentReplyInput } from '../shared/agent-contract';
-import type { Anchor, Comment } from '../shared/types';
+import { resolve } from 'node:path';
+import { decodeCommentInput, isRecord } from './decode';
 
 type AgentReviews = ReturnType<typeof createAgentReviews>;
 type Dependencies = {
@@ -14,10 +15,10 @@ type Dependencies = {
 };
 
 function object(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+  if (!isRecord(value)) {
     throw new AgentReviewError(400, 'Expected a JSON object');
   }
-  return value as Record<string, unknown>;
+  return value;
 }
 
 function requiredString(value: unknown, field: string): string {
@@ -32,16 +33,6 @@ function stringList(value: unknown): string[] {
   return value;
 }
 
-function parseAnchor(value: unknown): Anchor {
-  const { path, side, startLine, endLine, code } = object(value);
-  if ((side !== 'old' && side !== 'new') || typeof startLine !== 'number' || typeof endLine !== 'number'
-    || !Number.isSafeInteger(startLine) || !Number.isSafeInteger(endLine) || startLine < 1 || endLine < startLine
-    || !Array.isArray(code) || !code.every(line => typeof line === 'string') || code.length !== endLine - startLine + 1) {
-    throw new AgentReviewError(400, 'Invalid line anchor');
-  }
-  return { path: requiredString(path, 'Anchor path'), side, startLine, endLine, code };
-}
-
 function parseReplies(value: unknown): AgentReplyInput[] {
   if (!Array.isArray(value)) throw new AgentReviewError(400, 'replies must be an array');
   return value.map(entry => {
@@ -50,9 +41,7 @@ function parseReplies(value: unknown): AgentReplyInput[] {
   });
 }
 
-const reviewerActions: Partial<Record<Comment['status'], CommentStatusAction>> = {
-  sent: 'confirmCopy', resolved: 'resolve', open: 'reopen',
-};
+const reviewerActions = { resolved: 'resolve', open: 'reopen' } satisfies Record<string, CommentStatusAction>;
 
 export function createAgentRoutes({ reviews, registerRepo, readBody, send }: Dependencies) {
   function token(request: IncomingMessage): string {
@@ -64,10 +53,10 @@ export function createAgentRoutes({ reviews, registerRepo, readBody, send }: Dep
       const { method } = request;
       const path = url.pathname;
       response.setHeader('cache-control', 'no-store');
-      if (method === 'GET' && path === '/api/agent/health') return send(response, 200, { protocol: 1 });
+      if (method === 'GET' && path === '/api/agent/health') return send(response, 200, { protocol: 1, pid: process.pid });
       if (method === 'POST' && path === '/api/agent/reviews') {
         const { path: supplied } = object(await readBody(request));
-        const repoPath = requiredString(supplied, 'Repository path');
+        const repoPath = resolve(requiredString(supplied, 'Repository path'));
         const repoId = await registerRepo(repoPath);
         const { agentToken, reviewerToken, reviewId } = await reviews.join(repoId, repoPath);
         const reviewUrl = new URL('/', `http://${request.headers.host}`);
@@ -108,14 +97,8 @@ export function createAgentRoutes({ reviews, registerRepo, readBody, send }: Dep
       const { method } = request;
       if (method === 'GET' && rest === 'diff') return send(response, 200, await reviews.snapshot(id, bearer));
       if (method === 'POST' && rest === 'comments') {
-        const { scope, text, path, anchor } = object(await readBody(request));
-        const body = requiredString(text, 'Comment text');
-        if (scope !== 'line' && scope !== 'file' && scope !== 'overall') {
-          throw new AgentReviewError(400, 'Invalid comment scope');
-        }
-        const input = scope === 'line' ? { scope, text: body, anchor: parseAnchor(anchor) }
-          : scope === 'file' ? { scope, text: body, path: requiredString(path, 'Comment path') }
-          : { scope, text: body };
+        const input = decodeCommentInput(object(await readBody(request)));
+        if (!input?.text.trim()) throw new AgentReviewError(400, 'Invalid comment scope, text or location');
         return send(response, 200, await reviews.addComment(id, bearer, input));
       }
       if (method === 'POST' && rest === 'viewed') {
@@ -126,12 +109,10 @@ export function createAgentRoutes({ reviews, registerRepo, readBody, send }: Dep
       }
       if (method === 'POST' && rest === 'comments/status') {
         const { ids, status } = object(await readBody(request));
-        const change = typeof status === 'string' && Object.hasOwn(reviewerActions, status)
-          ? reviewerActions[status as Comment['status']] : undefined;
-        if (change !== 'resolve' && change !== 'reopen') {
+        if (status !== 'resolved' && status !== 'open') {
           throw new AgentReviewError(400, 'Send agent feedback through the batch endpoint');
         }
-        await reviews.changeComments(id, bearer, stringList(ids), { type: change });
+        await reviews.changeComments(id, bearer, stringList(ids), { type: reviewerActions[status] });
         return send(response, 200, { ok: true });
       }
       const comment = /^comments\/([^/]+)$/.exec(rest)?.[1];

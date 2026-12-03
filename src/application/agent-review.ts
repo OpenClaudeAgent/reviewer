@@ -2,6 +2,7 @@ import {
   activeBatch, AgentReviewError, changeThread, publicReview, publishBatch, publishSubmission, requireOpen, sortedReplies,
   type ReviewSession, type Revision,
 } from '../domain/agent-review';
+import { currentViewed } from '../domain/viewed';
 import { createComment, type CommentCommand, type CommentInput } from '../domain/comment';
 import type { AgentReplyInput, AgentSubmission, AgentWait } from '../shared/agent-contract';
 import type { Comment, FileDiff } from '../shared/types';
@@ -99,10 +100,8 @@ export function createAgentReviews(dependencies: Dependencies) {
       return serialize(id, async () => {
         const review = await load(id, 'reviewer', token);
         const { files, branch } = await capture(review.repoPath);
-        const viewed = Object.fromEntries(files
-          .filter(file => review.viewed[file.path] === file.hash)
-          .map(file => [file.path, file.hash]));
-        if (Object.keys(viewed).length !== Object.keys(review.viewed).length) {
+        const viewed = currentViewed(review.viewed, files);
+        if (viewed !== review.viewed) {
           review.viewed = viewed;
           await storage.save(review);
         }
