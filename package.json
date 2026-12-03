@@ -14,8 +14,9 @@
     "lint": "oxlint --type-aware src test vite.config.ts vitest.config.ts e2e playwright.config.ts",
     "lint:fixtures": "node scripts/check-lint-fixtures.mjs",
     "test:coverage": "vitest run --coverage && node scripts/check-coverage.mjs",
-    "validate": "npm run typecheck && npm run lint && npm run lint:fixtures && npm run build && npm run test:coverage && npm run test:e2e",
-    "test:e2e": "playwright test"
+    "validate": "npm run typecheck && npm run lint && npm run lint:fixtures && npm run build && npm run test:coverage && npm run test:mutations && npm run test:e2e",
+    "test:e2e": "playwright test",
+    "test:mutations": "node scripts/check-review-mutations.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",

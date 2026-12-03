@@ -134,8 +134,32 @@ it('records a late reply without marking an edited sent thread answered', async 
   const reply = { commentId: thread.id, text: 'Answer to the original question' };
   const submitted = await service.submit(reviewId, agentToken, sent.batchId, [reply]);
 
-  expect((await service.snapshot(reviewId, reviewerToken)).comments).toEqual([edited]);
   expect((await service.inspect(reviewId, reviewerToken)).replies).toEqual([
     { ...reply, id: expect.any(String), author: 'agent', batchId: sent.batchId, revisionId: submitted.revisionId },
   ]);
+  expect(
+    (await service.snapshot(reviewId, reviewerToken)).comments,
+    'A logged reply to an older version leaves the edited thread sent',
+  ).toEqual([edited]);
+});
+
+it('reuses the published revision when retrying an identical submission', async () => {
+  const setup = harness();
+  const service = setup.create();
+  const { reviewId, reviewerToken, agentToken } = await service.join('repo', '/repo');
+  const thread = await service.addComment(reviewId, reviewerToken, { scope: 'overall', text: 'Clarify the intent' });
+  const { batchId } = await service.send(reviewId, reviewerToken, [thread.id]);
+  const replies = [{ commentId: thread.id, text: 'Clarified' }];
+  const published = await service.submit(reviewId, agentToken, batchId, replies);
+  const beforeRetry = await service.inspect(reviewId, reviewerToken);
+  expect(beforeRetry.revisions).toHaveLength(3);
+  expect(beforeRetry.revisions.at(-1)?.id).toBe(published.revisionId);
+
+  const restarted = setup.create();
+  const retried = await restarted.submit(reviewId, agentToken, batchId, replies);
+  const afterRetry = await restarted.inspect(reviewId, reviewerToken);
+  expect(
+    { submission: retried, revisions: afterRetry.revisions, replies: afterRetry.replies },
+    'An identical submission returns the published revision without appending history',
+  ).toEqual({ submission: published, revisions: beforeRetry.revisions, replies: beforeRetry.replies });
 });
