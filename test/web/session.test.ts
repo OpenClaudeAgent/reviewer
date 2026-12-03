@@ -259,4 +259,18 @@ describe('review session', () => {
     expect(session.getState().draft?.notice).toContain("Can't extend a range into another file");
     session.dispose();
   });
+  it('coalesces events during the initial read into one subsequent reconciliation', async () => {
+    const { client, session, change } = setup();
+    const initial = deferred<DiffResponse>();
+    client.diff.mockReturnValueOnce(initial.promise).mockResolvedValueOnce(snapshot('reconciled'));
+    session.activate('a', { mode: 'uncommitted' });
+    change(); change(); change();
+    await Promise.resolve();
+    expect(client.diff).toHaveBeenCalledTimes(1);
+    initial.resolve(snapshot('initial'));
+    await vi.waitFor(() => expect(session.getState().data?.branch).toBe('reconciled'));
+    expect(client.diff).toHaveBeenCalledTimes(2);
+    session.dispose();
+  });
+
 });

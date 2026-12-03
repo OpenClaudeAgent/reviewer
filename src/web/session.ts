@@ -46,6 +46,9 @@ export function createSession(client: SessionClient = liveClient) {
   let revision = 0;
   let request = 0;
   let branchRequest = 0;
+  let inFlight = 0;
+  let eventPending = false;
+  let eventScheduled = false;
   let stop = () => {};
   let disposed = false;
   const publish = (patch: Partial<SessionState>) => {
@@ -69,12 +72,25 @@ export function createSession(client: SessionClient = liveClient) {
     drafts.set(context, { ...saved, text });
     if (context === currentKey) publish({ textDrafts: text });
   };
+  const scheduleEventRefresh = () => {
+    if (!eventPending || eventScheduled || inFlight || disposed) return;
+    eventScheduled = true;
+    const gen = generation;
+    queueMicrotask(() => {
+      if (gen !== generation || disposed) return;
+      eventScheduled = false;
+      if (!eventPending || inFlight) return;
+      eventPending = false;
+      void load();
+    });
+  };
   const load = async (): Promise<boolean> => {
     const { repoId, query } = state;
     const gen = generation;
     const seq = ++request;
     if (!repoId || (query.mode === 'branch' && !query.base)) return false;
     publish({ loading: true });
+    inFlight++;
     try {
       const data = await client.diff(repoId, query);
       if (gen !== generation || seq !== request) return true;
@@ -91,6 +107,11 @@ export function createSession(client: SessionClient = liveClient) {
       if (gen !== generation || seq !== request) return true;
       publish({ error: message(e), loading: false });
       return false;
+    } finally {
+      if (gen === generation) {
+        inFlight--;
+        scheduleEventRefresh();
+      }
     }
   };
   const activate = (id: string, query: Query) => {
@@ -101,6 +122,9 @@ export function createSession(client: SessionClient = liveClient) {
     activeContext = key;
     currentKey = key;
     generation++;
+    inFlight = 0;
+    eventPending = false;
+    eventScheduled = false;
     revision++;
     request++;
     const saved = drafts.get(key) ?? { line: null, lines: {}, text: {} };
@@ -117,7 +141,10 @@ export function createSession(client: SessionClient = liveClient) {
     });
     const gen = generation;
     stop = client.subscribe(id, () => {
-      if (gen === generation) void load();
+      if (gen === generation) {
+        eventPending = true;
+        scheduleEventRefresh();
+      }
     });
     const branchSeq = ++branchRequest;
     void client
