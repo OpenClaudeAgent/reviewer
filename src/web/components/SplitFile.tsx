@@ -1,32 +1,57 @@
+import { Fragment } from 'preact';
 import type { FileDiff, Line } from '../../shared/types';
 import { highlightLine } from '../highlight';
 import { pairLines } from '../pairLines';
+import { lineKey, placeComments, type Placement, type Side } from '../placement';
+import { useReview } from '../review-context';
+import { CommentBox } from './CommentBox';
+import { CommentThread } from './CommentThread';
 import { FileFrame } from './FileFrame';
 
-function Half({ path, line, side }: { path: string; line?: Line; side: 'old' | 'new' }) {
+function Half({ file, line, side }: { file: FileDiff; line?: Line; side: Side }) {
+  const ctx = useReview();
   if (!line) return <div class="half empty-half" />;
   const no = side === 'old' ? line.oldNo : line.newNo;
   return (
     <div class={`half ${line.kind}`}>
-      <span class="no">{no ?? ''}</span>
+      <span class={`no${no !== undefined ? ' clickable' : ''}`} title="Comment on this line (shift-click to extend)"
+        onClick={(e) => no !== undefined && ctx.beginDraft(file.path, side, no, e.shiftKey)}>{no ?? ''}</span>
       <span class="sign">{line.kind === 'add' ? '+' : line.kind === 'del' ? '−' : ''}</span>
-      <code class="code" dangerouslySetInnerHTML={{ __html: highlightLine(path, line.text.replace(/\r$/, '')) || ' ' }} />
+      <code class="code" dangerouslySetInnerHTML={{ __html: highlightLine(file.path, line.text.replace(/\r$/, '')) || ' ' }} />
     </div>
   );
 }
 
-function SplitTable({ file }: { file: FileDiff }) {
+function SplitTable({ file, placement }: { file: FileDiff; placement: Placement }) {
+  const ctx = useReview();
+  const d = ctx.draft;
   return (
     <div class="diff split">
       {file.hunks.map((h, i) => (
         <div key={i}>
           <div class="hunk-head">{h.header}</div>
-          {pairLines(h).map((row, j) => (
-            <div key={j} class="split-row">
-              <Half path={file.path} line={row.left} side="old" />
-              <Half path={file.path} line={row.right} side="new" />
-            </div>
-          ))}
+          {pairLines(h).map((row, j) => {
+            const threads = [
+              ...(row.left?.oldNo !== undefined ? placement.byLine[lineKey('old', row.left.oldNo)] ?? [] : []),
+              ...(row.right?.newNo !== undefined ? placement.byLine[lineKey('new', row.right.newNo)] ?? [] : []),
+            ];
+            const draftHere =
+              !!d && d.path === file.path && (d.side === 'old' ? row.left?.oldNo === d.end : row.right?.newNo === d.end);
+            return (
+              <Fragment key={j}>
+                <div class="split-row">
+                  <Half file={file} line={row.left} side="old" />
+                  <Half file={file} line={row.right} side="new" />
+                </div>
+                {threads.length > 0 && <div class="row-extra"><CommentThread comments={threads} /></div>}
+                {draftHere && (
+                  <div class="row-extra">
+                    <CommentBox onCancel={ctx.cancelDraft} onSubmit={(t) => ctx.submitDraft(file, t)} />
+                  </div>
+                )}
+              </Fragment>
+            );
+          })}
         </div>
       ))}
     </div>
@@ -34,9 +59,11 @@ function SplitTable({ file }: { file: FileDiff }) {
 }
 
 export function SplitFile({ file, index }: { file: FileDiff; index: number }) {
+  const ctx = useReview();
+  const placement = placeComments(file, ctx.comments);
   return (
-    <FileFrame file={file} index={index}>
-      <SplitTable file={file} />
+    <FileFrame file={file} index={index} placement={placement}>
+      <SplitTable file={file} placement={placement} />
     </FileFrame>
   );
 }

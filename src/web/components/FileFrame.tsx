@@ -1,6 +1,10 @@
 import { useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import type { FileDiff } from '../../shared/types';
+import type { Placement } from '../placement';
+import { useReview } from '../review-context';
+import { CommentBox } from './CommentBox';
+import { CommentThread } from './CommentThread';
 import { LazyBody } from './LazyBody';
 
 export function fileLabel(f: FileDiff): string {
@@ -8,9 +12,12 @@ export function fileLabel(f: FileDiff): string {
   return f.status === 'modified' ? '' : f.status;
 }
 
-/** The header, collapse button and lazy body shared by the Unified and Split views. */
-export function FileFrame({ file, index, children }: { file: FileDiff; index: number; children: ComponentChildren }) {
+/** The header, file-level comments, collapse button and lazy body shared by the Unified and Split views. */
+export function FileFrame(props: { file: FileDiff; index: number; placement: Placement; children: ComponentChildren }) {
+  const { file, index, placement } = props;
+  const ctx = useReview();
   const [open, setOpen] = useState(!file.collapsedByDefault);
+  const [composing, setComposing] = useState(false);
   const label = fileLabel(file);
   return (
     <section class="file" id={`file-${index}`}>
@@ -20,10 +27,33 @@ export function FileFrame({ file, index, children }: { file: FileDiff; index: nu
         <span class="spacer" />
         <span class="plus">+{file.added}</span>
         <span class="minus">−{file.removed}</span>
+        <button onClick={() => setComposing(true)}>Comment on file</button>
         {file.hunks.length > 0 && <button onClick={() => setOpen(!open)}>{open ? 'Hide diff' : 'Show diff'}</button>}
       </header>
+      {composing && (
+        <div class="row-extra pad">
+          <CommentBox
+            onCancel={() => setComposing(false)}
+            onSubmit={async (t) => {
+              await ctx.addFileComment(file.path, t);
+              setComposing(false);
+            }}
+          />
+        </div>
+      )}
+      {placement.fileComments.length > 0 && (
+        <div class="row-extra pad">
+          <CommentThread comments={placement.fileComments} />
+        </div>
+      )}
       {file.status === 'binary' && <div class="binary-note">Binary file, not shown.</div>}
-      {open && file.hunks.length > 0 && <LazyBody>{children}</LazyBody>}
+      {open && file.hunks.length > 0 && <LazyBody>{props.children}</LazyBody>}
+      {placement.orphans.length > 0 && (
+        <div class="row-extra pad">
+          <h4 class="orphan-title">Comments that no longer match the code</h4>
+          <CommentThread comments={placement.orphans} />
+        </div>
+      )}
     </section>
   );
 }
