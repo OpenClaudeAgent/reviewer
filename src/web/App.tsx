@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'preact/hooks';
 import type { CommentStatus, FileDiff } from '../shared/types';
 import { buildPrompt } from '../shared/prompt';
-import { api, type DiffResponse, type Query, type RepoInfo } from './api';
+import { api, subscribe, type Branches, type DiffResponse, type Query, type RepoInfo } from './api';
 import { CommentBox } from './components/CommentBox';
+import { Toolbar } from './components/Toolbar';
 import { CommentThread } from './components/CommentThread';
 import { DiffView, type Layout } from './components/DiffView';
 import { FileList } from './components/FileList';
@@ -46,12 +47,24 @@ function useLayout(): [Layout, (l: Layout) => void] {
   ];
 }
 
+type SavedView = { repoId?: string; mode?: 'uncommitted' | 'branch'; base?: string };
+
+function readView(): SavedView {
+  try {
+    return JSON.parse(localStorage.getItem('reviewer.view') ?? '{}') as SavedView;
+  } catch {
+    return {};
+  }
+}
+
 export function App() {
   const [theme, toggleTheme] = useTheme();
   const [layout, setLayout] = useLayout();
   const [repos, setRepos] = useState<RepoInfo[]>([]);
-  const [repoId, setRepoId] = useState<string | null>(new URLSearchParams(location.search).get('repo'));
-  const [query] = useState<Query>({ mode: 'uncommitted' });
+  const [saved] = useState(readView);
+  const [repoId, setRepoId] = useState<string | null>(new URLSearchParams(location.search).get('repo') ?? saved.repoId ?? null);
+  const [query, setQuery] = useState<Query>({ mode: saved.mode ?? 'uncommitted', base: saved.base });
+  const [branches, setBranches] = useState<Branches | null>(null);
   const [data, setData] = useState<DiffResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showResolved, setShowResolved] = useState(false);
@@ -61,12 +74,30 @@ export function App() {
   useEffect(() => {
     api.repos().then((list) => {
       setRepos(list);
-      if (!repoId && list[0]) setRepoId(list[0].id);
+      if (!list.some((r) => r.id === repoId)) setRepoId(list[0]?.id ?? null);
     }).catch((e: Error) => setError(e.message));
   }, []);
 
-  const load = useCallback(async () => {
+  // Remember the selection across reloads.
+  useEffect(() => {
+    try {
+      localStorage.setItem('reviewer.view', JSON.stringify({ repoId, mode: query.mode, base: query.base }));
+    } catch {
+      /* not remembered */
+    }
+  }, [repoId, query.mode, query.base]);
+
+  // Branch list for the base picker; preselect the default base when branch mode has none yet.
+  useEffect(() => {
     if (!repoId) return;
+    api.branches(repoId).then(setBranches).catch((e: Error) => setError(e.message));
+  }, [repoId]);
+  useEffect(() => {
+    if (query.mode === 'branch' && !query.base && branches?.defaultBase) setQuery({ mode: 'branch', base: branches.defaultBase });
+  }, [query.mode, query.base, branches]);
+
+  const load = useCallback(async () => {
+    if (!repoId || (query.mode === 'branch' && !query.base)) return;
     try {
       setData(await api.diff(repoId, query));
       setError(null);
@@ -75,6 +106,24 @@ export function App() {
     }
   }, [repoId, query.mode, query.base]);
   useEffect(() => { void load(); }, [load]);
+
+  // Live refresh: the server tells us when the repo changed. Re-reading keeps scroll and open drafts,
+  // because components are keyed by file path and the draft lives in App state.
+  useEffect(() => (repoId ? subscribe(repoId, () => void load()) : undefined), [repoId, load]);
+
+  const toggleViewed = (f: FileDiff, viewed: boolean) =>
+    run(() => api.setViewed(repoId!, query, f.path, viewed ? f.hash : null));
+
+  const addRepo = async (path: string) => {
+    try {
+      const { id } = await api.addRepo(path);
+      setRepos(await api.repos());
+      setRepoId(id);
+      setData(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
 
   /** Run an API change, then re-read the diff so the page always shows the server's state. */
   const run = async (fn: () => Promise<unknown>) => {
@@ -150,9 +199,19 @@ export function App() {
           <button onClick={toggleTheme}>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</button>
           <button class="primary" disabled={open.length === 0} onClick={copyPrompt}>Copy as prompt ({open.length})</button>
         </header>
+        <Toolbar
+          repos={repos}
+          repoId={repoId}
+          query={query}
+          branches={branches}
+          onRepo={(id) => { setRepoId(id); setData(null); }}
+          onQuery={(q) => { setQuery(q); setData(null); }}
+          onAddRepo={addRepo}
+          onRefresh={() => void load()}
+        />
         {error && <div class="banner">{error}</div>}
         <div class="layout">
-          <FileList files={data?.files ?? []} comments={visible} />
+          <FileList files={data?.files ?? []} comments={visible} viewed={data?.viewed ?? {}} onViewed={toggleViewed} />
           <main class="content">
             {generalOpen && (
               <CommentBox
