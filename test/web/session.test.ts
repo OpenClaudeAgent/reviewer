@@ -273,4 +273,50 @@ describe('review session', () => {
     session.dispose();
   });
 
+  it('saves, cancels and edits drafts and forwards review commands', async () => {
+    const { client, session } = setup();
+    const file = { path: 'a', status: 'modified' as const, added: 1, removed: 0, hunks: [{ header: '@@', lines: [{ kind: 'add' as const, newNo: 1, text: 'line' }] }], collapsedByDefault: false, hash: 'hash' };
+    session.activate('a', { mode: 'uncommitted' });
+    await vi.waitFor(() => expect(session.getState().data).not.toBeNull());
+    session.beginDraft(file, 'new', 1, false); session.setDraftText('line draft');
+    expect(await session.submitDraft('line draft')).toBe(true);
+    expect(session.getState().draft).toBeNull();
+    session.beginDraft(file, 'new', 1, false); session.cancelDraft();
+    expect(session.getState().draft).toBeNull();
+    session.openTextDraft('edit:one'); session.setTextDraft('edit:one', 'edited');
+    expect(await session.editComment('one', 'edited')).toBe(true);
+    expect(session.getState().textDrafts['edit:one']).toBeUndefined();
+    session.openTextDraft('overall'); session.cancelTextDraft('overall');
+    expect(session.getState().textDrafts.overall).toBeUndefined();
+    await session.deleteComment('one'); await session.changeStatus(['two'], 'resolve');
+    await session.setViewed(file, true); await session.setViewed(file, false);
+    expect(client.deleteComment).toHaveBeenCalledWith('a', { mode: 'uncommitted' }, 'one');
+    expect(client.changeCommentStatus).toHaveBeenCalledWith('a', { mode: 'uncommitted' }, ['two'], 'resolve');
+    expect(client.setViewed).toHaveBeenNthCalledWith(1, 'a', { mode: 'uncommitted' }, 'a', 'hash');
+    expect(client.setViewed).toHaveBeenNthCalledWith(2, 'a', { mode: 'uncommitted' }, 'a', null);
+    session.reportError('problem'); expect(session.getState().error).toBe('problem'); session.dispose();
+  });
+  it('selects a preferred repository, initializes default base and handles repository errors', async () => {
+    const { client, session } = setup();
+    client.repos.mockResolvedValue([{ id: 'one', path: '/one', name: 'one' }, { id: 'two', path: '/two', name: 'two' }]);
+    client.branches.mockResolvedValue({ local: ['main'], remote: [], defaultBase: 'main' });
+    await session.initialize('two', { mode: 'branch' });
+    await vi.waitFor(() => expect(session.getState().query).toEqual({ mode: 'branch', base: 'main' }));
+    expect(session.getState().repoId).toBe('two');
+    client.addRepo.mockResolvedValue({ id: 'one' }); await session.addRepo('/one');
+    expect(session.getState().repoId).toBe('one');
+    client.addRepo.mockRejectedValueOnce('failed add'); await session.addRepo('/bad');
+    expect(session.getState().error).toBe('failed add'); session.dispose();
+    const another = setup(); another.client.repos.mockRejectedValueOnce(new Error('unavailable'));
+    await another.session.initialize(); expect(another.session.getState().error).toBe('unavailable'); another.session.dispose();
+  });
+  it('preserves the comment state if clipboard access is denied', async () => {
+    const { client, session } = setup();
+    session.activate('a', { mode: 'uncommitted' });
+    await vi.waitFor(() => expect(session.getState().data).not.toBeNull());
+    await session.copyPrompt(async () => { throw new Error('denied'); });
+    expect(session.getState().error).toContain('Nothing was marked as sent');
+    expect(client.changeCommentStatus).not.toHaveBeenCalled(); session.dispose();
+  });
+
 });
