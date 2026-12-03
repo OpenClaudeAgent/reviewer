@@ -1,0 +1,88 @@
+import { describe, it, expect } from 'vitest';
+import { stat, readFile, mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { makeTmpRepo } from './helpers/tmpRepo';
+import { getRawDiff, listBranches, assertGitRepo, ReviewerError } from '../src/server/git';
+
+describe('getRawDiff', () => {
+  it('uncommitted diff includes modified and staged files', async () => {
+    const r = await makeTmpRepo({ 'a.txt': 'one\n', 'b.txt': 'two\n' });
+    await r.write('a.txt', 'ONE\n');
+    await r.write('b.txt', 'TWO\n');
+    await r.git('add', 'b.txt');
+    const d = await getRawDiff(r.dir, 'uncommitted');
+    expect(d).toContain('+ONE');
+    expect(d).toContain('+TWO');
+  });
+
+  it('untracked file shows as added', async () => {
+    const r = await makeTmpRepo({ 'a.txt': 'one\n' });
+    await r.write('new.txt', 'brand new\n');
+    const d = await getRawDiff(r.dir, 'uncommitted');
+    expect(d).toContain('new file mode');
+    expect(d).toContain('+brand new');
+  });
+
+  it('repo with no commits treats files as added', async () => {
+    const r = await makeTmpRepo({ 'a.txt': 'one\n' }, { commit: false });
+    const d = await getRawDiff(r.dir, 'uncommitted');
+    expect(d).toContain('+one');
+  });
+
+  it('branch mode diffs base...HEAD plus uncommitted work', async () => {
+    const r = await makeTmpRepo({ 'a.txt': 'one\n' });
+    await r.git('checkout', '-q', '-b', 'feature');
+    await r.write('c.txt', 'committed\n');
+    await r.git('add', '-A');
+    await r.git('commit', '-q', '-m', 'c');
+    await r.write('a.txt', 'dirty\n');
+    const d = await getRawDiff(r.dir, 'branch', 'main');
+    expect(d).toContain('+committed');
+    expect(d).toContain('+dirty');
+  });
+
+  it('getRawDiff leaves .git/index mtime and contents unchanged', async () => {
+    const r = await makeTmpRepo({ 'a.txt': 'one\n' });
+    await r.write('a.txt', 'two\n');
+    await r.git('add', '-N', 'a.txt');
+    const idx = join(r.dir, '.git', 'index');
+    const before = { m: (await stat(idx)).mtimeMs, c: await readFile(idx) };
+    await new Promise((res) => setTimeout(res, 20));
+    await getRawDiff(r.dir, 'uncommitted');
+    const after = { m: (await stat(idx)).mtimeMs, c: await readFile(idx) };
+    expect(after.m).toBe(before.m);
+    expect(after.c.equals(before.c)).toBe(true);
+  });
+
+  it('non-git path throws ReviewerError "not a git repository"', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'reviewer-nogit-'));
+    await expect(assertGitRepo(dir)).rejects.toThrow(ReviewerError);
+    await expect(assertGitRepo(dir)).rejects.toThrow(/not a git repository/);
+  });
+
+  it('missing base throws ReviewerError naming the base', async () => {
+    const r = await makeTmpRepo({ 'a.txt': 'one\n' });
+    await expect(getRawDiff(r.dir, 'branch', 'nope')).rejects.toThrow(/nope/);
+  });
+
+  it('path with spaces and unicode name works', async () => {
+    const r = await makeTmpRepo({ 'dir x/héllo wörld.txt': 'a\n' });
+    await r.write('dir x/héllo wörld.txt', 'b\n');
+    await r.write('dir x/neu ü.txt', 'n\n');
+    const d = await getRawDiff(r.dir, 'uncommitted');
+    expect(d).toContain('dir x/héllo wörld.txt');
+    expect(d).toContain('dir x/neu ü.txt');
+  });
+});
+
+describe('listBranches', () => {
+  it('lists local branches and picks develop, else main, as default base', async () => {
+    const r = await makeTmpRepo({ 'a.txt': 'one\n' });
+    expect((await listBranches(r.dir)).defaultBase).toBe('main');
+    await r.git('branch', 'develop');
+    const b = await listBranches(r.dir);
+    expect(b.local).toContain('develop');
+    expect(b.defaultBase).toBe('develop');
+  });
+});

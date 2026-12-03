@@ -1,0 +1,29 @@
+{
+  "name": "reviewer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "review": "bin/review"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "dev": "tsx src/server/cli.ts",
+    "build": "vite build"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "^2.10.6",
+    "@testing-library/preact": "^3.2.6",
+    "@types/node": "^26.6.11",
+    "jsdom": "^31.0.1",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "chokidar": "^6.0.0",
+    "highlight.js": "^11.12.0",
+    "preact": "^11.2.0"
+  }
+}
