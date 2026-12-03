@@ -1,13 +1,13 @@
 import { test as base, expect } from '@playwright/test';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
 type Environment = { repo: string; data: string; url: string };
 const test = base.extend<{ environment: Environment }>({
-  environment: async ({}, use) => {
+  environment: async ({}, runScenario) => {
     const dir = await mkdtemp(join(tmpdir(), 'reviewer-browser-'));
     const repo = join(dir, 'repo');
     const data = join(dir, 'data');
@@ -38,7 +38,7 @@ const test = base.extend<{ environment: Environment }>({
         server!.once('error', (error) => { clearTimeout(timer); reject(error); });
         server!.once('exit', (code) => { clearTimeout(timer); reject(new Error(`CLI exited (${code}): ${output}`)); });
       });
-      await use({ repo, data, url });
+      await runScenario({ repo, data, url });
     } finally {
       if (server && server.exitCode === null && server.signalCode === null) {
         const stopped = new Promise<void>((done) => server!.once('exit', () => done()));
@@ -50,6 +50,13 @@ const test = base.extend<{ environment: Environment }>({
   },
 });
 
+async function readStoredReview(data: string) {
+  const directory = join(data, 'repos');
+  const files = (await readdir(directory)).filter(file => file.endsWith('.json'));
+  expect(files).toHaveLength(1);
+  return JSON.parse(await readFile(join(directory, files[0]), 'utf8'));
+}
+
 test('line comment keeps its anchor through editing and the comment lifecycle', async ({ page, context, environment }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto(environment.url);
@@ -59,6 +66,12 @@ test('line comment keeps its anchor through editing and the comment lifecycle', 
   await page.getByRole('button', { name: 'Add comment' }).click();
   const comment = page.locator('.comment').filter({ hasText: 'Original comment' });
   await expect(comment).toContainText('line 2');
+  const original = await readStoredReview(environment.data);
+  expect(original.comments).toEqual([expect.objectContaining({
+    text: 'Original comment',
+    status: 'open',
+    anchor: { path: 'example.txt', side: 'new', startLine: 2, endLine: 2, code: ['changed line'] },
+  })]);
   await comment.getByRole('button', { name: 'Edit' }).click();
   await page.locator('.comment textarea').fill('Edited comment');
   await page.getByRole('button', { name: 'Save' }).click();
@@ -67,6 +80,8 @@ test('line comment keeps its anchor through editing and the comment lifecycle', 
   const edited = page.locator('.comment').filter({ hasText: 'Edited comment' });
   await expect(edited.locator('.where')).toHaveText('line 2');
   await expect(edited.locator('.warn')).toHaveCount(0);
+  const afterEdit = await readStoredReview(environment.data);
+  expect(afterEdit.comments).toEqual([{ ...original.comments[0], text: 'Edited comment' }]);
   await page.getByRole('button', { name: 'Copy as prompt (1)' }).click();
   await expect(edited).toContainText('sent');
   const copied = await page.evaluate(() => navigator.clipboard.readText());
@@ -87,12 +102,8 @@ test('line comment keeps its anchor through editing and the comment lifecycle', 
   await expect(edited).toHaveCount(0);
   await page.reload();
   await expect(page.getByText('changed line', { exact: true })).toBeVisible();
-  await expect(page.getByText('Edited comment', { exact: true })).toHaveCount(0);
-  // Verify that the real server persisted the deletion in the isolated data directory.
-  const files = await import('node:fs/promises').then((fs) => fs.readdir(join(environment.data, 'repos')));
-  expect(files).toHaveLength(1);
-  const stored = JSON.parse(await readFile(join(environment.data, 'repos', files[0]), 'utf8'));
-  expect(stored.comments).toHaveLength(0);
+  await expect(edited).toHaveCount(0);
+  expect((await readStoredReview(environment.data)).comments).toEqual([]);
 });
 
 test('a Git change refreshes the diff while preserving the draft', async ({ page, environment }) => {
