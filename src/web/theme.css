@@ -1,7 +1,7 @@
 :root {
   --bg: #ffffff; --text: #1f2328; --muted: #656d76; --panel: #f6f8fa; --border: #d0d7de;
   --accent: #0969da; --add-bg: #e6ffec; --add-gutter: #ccffd8; --del-bg: #ffebe9; --del-gutter: #ffd7d5;
-  --hunk-bg: #ddf4ff; --comment-bg: #fff8e5; --comment-border: #d4a72c;
+  --selected-bg: #fff3b0; --hunk-bg: #ddf4ff; --comment-bg: #fff8e5; --comment-border: #d4a72c;
   --tok-keyword: #cf222e; --tok-string: #0a3069; --tok-comment: #6e7781; --tok-number: #0550ae; --tok-title: #8250df;
   --code-font: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   --topbar-h: 64px; /* sticky bars below stick at this offset; the comment box scroll margin uses it too */
@@ -9,7 +9,7 @@
 :root[data-theme='dark'] {
   --bg: #0d1117; --text: #e6edf3; --muted: #8b949e; --panel: #161b22; --border: #30363d;
   --accent: #58a6ff; --add-bg: #12261e; --add-gutter: #1b4332; --del-bg: #2d1517; --del-gutter: #4c1d21;
-  --hunk-bg: #121d2f; --comment-bg: #2a2410; --comment-border: #9e6a03;
+  --selected-bg: #3d3300; --hunk-bg: #121d2f; --comment-bg: #2a2410; --comment-border: #9e6a03;
   --tok-keyword: #ff7b72; --tok-string: #a5d6ff; --tok-comment: #8b949e; --tok-number: #79c0ff; --tok-title: #d2a8ff;
 }
 * { box-sizing: border-box; }
@@ -89,6 +89,16 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .comment .meta button { padding: 2px 8px; font-size: 13px; }
 .comment .text { white-space: pre-wrap; word-break: break-word; }
 .badge.warn { border-color: var(--comment-border); color: var(--comment-border); }
+.row, .half { position: relative; }
+.plus { position: absolute; left: 4px; top: 50%; transform: translateY(-50%); z-index: 1; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: var(--accent); color: #fff; font: 600 16px/22px var(--code-font); text-align: center; opacity: 0; } /* z-index stays below the sticky file header (5) */
+.row:hover .plus, .half:hover .plus, .plus:focus-visible { opacity: 1; }
+.row.selected, .half.selected { background: var(--selected-bg); box-shadow: inset 3px 0 0 var(--accent); }
+button.quiet { background: none; border-color: transparent; color: var(--muted); font-size: 14px; }
+button.quiet:hover { color: var(--text); border-color: var(--border); }
+.line-hint { margin: 8px 24px 0; font-size: 14px; color: var(--muted); }
+.box-heading { font-weight: 600; margin-bottom: 2px; }
+.box-notice { font-size: 14px; margin-bottom: 8px; padding: 6px 10px; border-radius: 6px; background: var(--del-bg); border: 1px solid var(--del-gutter); }
+.box-hint { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
 .comment-box { scroll-margin-top: calc(var(--topbar-h) + 80px); scroll-margin-bottom: 24px; } /* clear the top bar and the file header */
 .comment-box textarea { width: 100%; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; resize: vertical; }
 .comment-box textarea:focus { outline: 2px solid var(--accent); border-color: transparent; }

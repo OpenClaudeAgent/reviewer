@@ -7,6 +7,7 @@ import { Toolbar } from './components/Toolbar';
 import { CommentThread } from './components/CommentThread';
 import { DiffView, type Layout } from './components/DiffView';
 import { FileList } from './components/FileList';
+import { LineHint } from './components/LineHint';
 import { visibleComments } from './lifecycle';
 import { startDraft } from './draft';
 import { runAction } from './action';
@@ -193,6 +194,7 @@ export function App() {
           onAddRepo={addRepo}
           onRefresh={() => void load()}
         />
+        <LineHint />
         {error && <div class="banner">{error}</div>}
         <div class="layout">
           <FileList files={data?.files ?? []} comments={visible} viewed={data?.viewed ?? {}} onViewed={toggleViewed} />

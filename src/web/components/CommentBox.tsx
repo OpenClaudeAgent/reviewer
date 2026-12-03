@@ -6,6 +6,9 @@ export function CommentBox(props: {
   onTextChange?: (text: string) => void;
   initial?: string;
   submitLabel?: string;
+  heading?: string;
+  hint?: string;
+  notice?: string;
 }) {
   const [text, setText] = useState(props.initial ?? '');
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -19,6 +22,9 @@ export function CommentBox(props: {
   const ok = text.trim().length > 0;
   return (
     <div class="comment-box" ref={boxRef}>
+      {props.heading && <div class="box-heading">{props.heading}</div>}
+      {props.hint && <div class="box-hint">{props.hint}</div>}
+      {props.notice && <div class="box-notice" role="status">{props.notice}</div>}
       <textarea
         ref={ref}
         rows={3}

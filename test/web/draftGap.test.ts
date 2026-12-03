@@ -12,10 +12,10 @@ const twoHunks: FileDiff = {
 };
 
 describe('startDraft across a gap between hunks', () => {
-  it('extending to a line in another hunk starts a fresh single-line draft instead of a broken range', () => {
+  it('extending to a line in another hunk starts a single-line draft (text kept) instead of a broken range', () => {
     const first = { ...startDraft(null, twoHunks, 'new', 2, false), text: 'typed' };
     const d = startDraft(first, twoHunks, 'new', 11, true);
-    expect(d).toMatchObject({ start: 11, end: 11, code: ['b11'], text: '' });
+    expect(d).toMatchObject({ start: 11, end: 11, code: ['b11'], text: 'typed' });
   });
 
   it('extending within one hunk still works', () => {
