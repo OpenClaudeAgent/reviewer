@@ -1,7 +1,7 @@
 {
   "comments": [
     "src/domain/comment.ts",
-    "src/server/anchor.ts",
+    "src/domain/anchor.ts",
     "src/shared/prompt.ts",
     "src/web/draft.ts",
     "src/web/comment-visibility.ts",
@@ -23,8 +23,20 @@
     "src/web/components/UnifiedFile.tsx",
     "src/web/components/LineHint.tsx"
   ],
-  "persistence": ["src/server/store.ts"],
-  "server": ["src/server/app.ts", "src/server/cli.ts", "src/server/watch.ts"],
+  "application": ["src/application/review.ts"],
+  "persistence": [
+    "src/domain/viewed.ts",
+    "src/server/registry.ts",
+    "src/server/review-json.ts",
+    "src/server/store.ts"
+  ],
+  "server": [
+    "src/server/app.ts",
+    "src/server/cli.ts",
+    "src/server/decode.ts",
+    "src/server/subscriptions.ts",
+    "src/server/watch.ts"
+  ],
   "session": [
     "src/web/App.tsx",
     "src/web/api.ts",
@@ -32,8 +44,10 @@
     "src/web/action.ts",
     "src/web/latest.ts",
     "src/web/review-context.ts",
+    "src/web/session.ts",
+    "src/web/view-model.ts",
     "src/web/components/Toolbar.tsx"
   ],
   "theme": ["src/web/useTheme.ts"],
-  "sharedTypes": ["src/shared/types.ts"]
+  "sharedTypes": ["src/shared/types.ts", "src/shared/review-contract.ts"]
 }

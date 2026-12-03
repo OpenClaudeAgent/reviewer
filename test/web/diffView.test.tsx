@@ -53,7 +53,7 @@ it.each(['unified', 'split'] as const)('keeps both anchored comments and opens a
   Element.prototype.scrollIntoView = vi.fn();
   const beginDraft = vi.fn();
   const context: ReviewCtx = {
-    comments,
+    comments, textDrafts: {}, openTextDraft() {}, setTextDraft() {}, cancelTextDraft() {},
     draft: { path: file.path, side: 'old', start: 2, end: 2, code: ['old'], text: 'Kept draft' },
     beginDraft,
     setDraftText() {}, cancelDraft() {},
