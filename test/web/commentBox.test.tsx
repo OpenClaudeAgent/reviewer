@@ -37,3 +37,20 @@ describe('CommentBox', () => {
     expect(onCancel).toHaveBeenCalled();
   });
 });
+
+describe('CommentBox heading', () => {
+  it('shows the heading and hint above the text area', () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    render(<CommentBox heading="Lines 2–3 (new)" hint="Shift-click another + to extend" onSubmit={() => undefined} onCancel={() => undefined} />);
+    expect(screen.getByText('Lines 2–3 (new)')).toBeTruthy();
+    expect(screen.getByText('Shift-click another + to extend')).toBeTruthy();
+  });
+});
+
+describe('CommentBox notice', () => {
+  it('shows a notice above the text area', () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    render(<CommentBox notice="Can't extend into another file." onSubmit={() => undefined} onCancel={() => undefined} />);
+    expect(screen.getByText("Can't extend into another file.")).toBeTruthy();
+  });
+});

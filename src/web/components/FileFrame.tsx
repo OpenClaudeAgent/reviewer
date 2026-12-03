@@ -7,6 +7,8 @@ import { CommentBox } from './CommentBox';
 import { CommentThread } from './CommentThread';
 import { LazyBody } from './LazyBody';
 
+export const RANGE_HINT = 'Shift-click another + or line number on the same side to extend the range.';
+
 export function fileLabel(f: FileDiff): string {
   if (f.status === 'renamed') return `renamed from ${f.oldPath}`;
   return f.status === 'modified' ? '' : f.status;
@@ -27,7 +29,7 @@ export function FileFrame(props: { file: FileDiff; index: number; placement: Pla
         <span class="spacer" />
         <span class="plus">+{file.added}</span>
         <span class="minus">−{file.removed}</span>
-        <button onClick={() => setComposing(true)}>Comment on file</button>
+        <button class="quiet" onClick={() => setComposing(true)}>Comment on whole file</button>
         {file.hunks.length > 0 && <button onClick={() => setOpen(!open)}>{open ? 'Hide diff' : 'Show diff'}</button>}
       </header>
       {composing && (

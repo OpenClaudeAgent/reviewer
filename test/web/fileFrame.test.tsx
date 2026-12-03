@@ -25,7 +25,7 @@ function open(addFileComment: ReviewCtx['addFileComment']) {
       <FileFrame file={file} index={0} placement={noPlacement}><div /></FileFrame>
     </ReviewContext.Provider>,
   );
-  fireEvent.click(screen.getByText('Comment on file'));
+  fireEvent.click(screen.getByText('Comment on whole file'));
   fireEvent.input(screen.getByRole('textbox'), { target: { value: 'my comment' } });
   fireEvent.click(screen.getByText('Add comment'));
 }
@@ -43,5 +43,17 @@ describe('file comment box', () => {
     const add = vi.fn(async () => true);
     open(add);
     await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+  });
+});
+
+describe('file comment button', () => {
+  it('is quiet and says it covers the whole file, so line comments stay the main action', () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    render(
+      <ReviewContext.Provider value={ctxWith(vi.fn(async () => true))}>
+        <FileFrame file={file} index={0} placement={noPlacement}><div /></FileFrame>
+      </ReviewContext.Provider>,
+    );
+    expect(screen.getByText('Comment on whole file').className).toContain('quiet');
   });
 });
