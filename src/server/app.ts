@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { basename, extname, join, resolve } from 'node:path';
 import type { AddressInfo } from 'node:net';
@@ -106,8 +106,9 @@ export function createApp(opts: { dataDir: string; webDir?: string }) {
   async function serveStatic(pathname: string, res: http.ServerResponse) {
     const root = resolve(webDir);
     let file = resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname));
-    if (!file.startsWith(root) || !existsSync(file)) file = join(root, 'index.html');
-    if (!existsSync(file)) {
+    const isFile = (p: string) => existsSync(p) && statSync(p).isFile();
+    if (!file.startsWith(root) || !isFile(file)) file = join(root, 'index.html');
+    if (!isFile(file)) {
       res.writeHead(404, { 'content-type': 'text/plain' });
       return res.end('UI not built yet: run `npm run build` in the reviewer folder.');
     }

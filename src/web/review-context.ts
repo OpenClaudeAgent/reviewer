@@ -12,11 +12,12 @@ export type ReviewCtx = {
   beginDraft(file: FileDiff, side: Side, line: number, extend: boolean): void;
   setDraftText(text: string): void;
   cancelDraft(): void;
-  submitDraft(text: string): Promise<void>;
-  addFileComment(path: string, text: string): Promise<void>;
-  editComment(id: string, text: string): Promise<void>;
-  deleteComment(id: string): Promise<void>;
-  setStatus(ids: string[], status: CommentStatus): Promise<void>;
+  // Every server change resolves true when it worked, false when it failed (the error is shown in the banner).
+  submitDraft(text: string): Promise<boolean>;
+  addFileComment(path: string, text: string): Promise<boolean>;
+  editComment(id: string, text: string): Promise<boolean>;
+  deleteComment(id: string): Promise<boolean>;
+  setStatus(ids: string[], status: CommentStatus): Promise<boolean>;
 };
 
 export const ReviewContext = createContext<ReviewCtx>(null as unknown as ReviewCtx);

@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import type { FileDiff } from '../../shared/types';
-import type { Placement } from '../placement';
+import { startsOpen, type Placement } from '../placement';
 import { useReview } from '../review-context';
 import { CommentBox } from './CommentBox';
 import { CommentThread } from './CommentThread';
@@ -16,7 +16,7 @@ export function fileLabel(f: FileDiff): string {
 export function FileFrame(props: { file: FileDiff; index: number; placement: Placement; children: ComponentChildren }) {
   const { file, index, placement } = props;
   const ctx = useReview();
-  const [open, setOpen] = useState(!file.collapsedByDefault);
+  const [open, setOpen] = useState(() => startsOpen(file, placement));
   const [composing, setComposing] = useState(false);
   const label = fileLabel(file);
   return (
@@ -35,8 +35,7 @@ export function FileFrame(props: { file: FileDiff; index: number; placement: Pla
           <CommentBox
             onCancel={() => setComposing(false)}
             onSubmit={async (t) => {
-              await ctx.addFileComment(file.path, t);
-              setComposing(false);
+              if (await ctx.addFileComment(file.path, t)) setComposing(false); // stay open, with the text, if saving failed
             }}
           />
         </div>

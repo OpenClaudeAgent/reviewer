@@ -9,7 +9,9 @@ export function startDraft(prev: Draft | null, file: FileDiff, side: Side, line:
   if (extend && prev && prev.path === file.path && prev.side === side) {
     const start = Math.min(prev.start, line);
     const end = Math.max(prev.end, line);
-    return { ...prev, start, end, code: codeFor(file, side, start, end) };
+    const code = codeFor(file, side, start, end);
+    // A range across a gap between hunks has missing lines: start over on the clicked line instead.
+    if (code.length === end - start + 1) return { ...prev, start, end, code };
   }
   return { path: file.path, side, start: line, end: line, code: codeFor(file, side, line, line), text: '' };
 }

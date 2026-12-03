@@ -37,7 +37,10 @@ export function buildPrompt(ctx: PromptContext, comments: Comment[]): string {
       if (c.scope === 'file') return `Whole file:\nComment: ${c.text}`;
       const a = c.anchor!;
       const range = a.startLine === a.endLine ? `Line ${a.startLine}` : `Lines ${a.startLine}-${a.endLine}`;
-      return `${range} (${a.side}):\n${fenced(a.code)}\nComment: ${c.text}`;
+      const note = c.outdated
+        ? 'Outdated: the code below may have moved or changed since this comment was written.\n'
+        : '';
+      return `${range} (${a.side}):\n${note}${fenced(a.code)}\nComment: ${c.text}`;
     });
     parts.push([`## ${path}`, ...blocks].join('\n\n'));
   }

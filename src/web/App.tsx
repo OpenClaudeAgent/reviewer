@@ -9,24 +9,11 @@ import { DiffView, type Layout } from './components/DiffView';
 import { FileList } from './components/FileList';
 import { visibleComments } from './lifecycle';
 import { startDraft } from './draft';
+import { runAction } from './action';
 import { createLatest } from './latest';
+import { useTheme } from './useTheme';
 import { goneComments } from './placement';
 import { ReviewContext, type Draft, type ReviewCtx } from './review-context';
-
-type Theme = 'light' | 'dark';
-
-function useTheme(): [Theme, () => void] {
-  const [theme, setTheme] = useState<Theme>(() => (document.documentElement.dataset.theme as Theme) || 'light');
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    try {
-      localStorage.setItem('reviewer.theme', theme);
-    } catch {
-      /* private mode: the theme just is not remembered */
-    }
-  }, [theme]);
-  return [theme, () => setTheme(theme === 'dark' ? 'light' : 'dark')];
-}
 
 function useLayout(): [Layout, (l: Layout) => void] {
   const [layout, setLayout] = useState<Layout>(() => {
@@ -134,14 +121,7 @@ export function App() {
   };
 
   /** Run an API change, then re-read the diff so the page always shows the server's state. */
-  const run = async (fn: () => Promise<unknown>) => {
-    try {
-      await fn();
-      await load();
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  };
+  const run = (fn: () => Promise<unknown>): Promise<boolean> => runAction(fn, load, setError);
 
   const all = data?.comments ?? [];
   const visible = visibleComments(all, showResolved);
@@ -221,8 +201,7 @@ export function App() {
               <CommentBox
                 onCancel={() => setGeneralOpen(false)}
                 onSubmit={async (text) => {
-                  await run(() => api.addComment(repoId!, query, { scope: 'overall', text }));
-                  setGeneralOpen(false);
+                  if (await run(() => api.addComment(repoId!, query, { scope: 'overall', text }))) setGeneralOpen(false);
                 }}
               />
             )}

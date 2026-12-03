@@ -27,6 +27,11 @@ export function placeComments(file: FileDiff, comments: Comment[]): Placement {
   return { byLine, fileComments, orphans };
 }
 
+/** Big or generated files start collapsed, unless a comment sits on one of their lines (it would be hidden). */
+export function startsOpen(file: FileDiff, placement: Placement): boolean {
+  return !file.collapsedByDefault || Object.keys(placement.byLine).length > 0;
+}
+
 /** Line and file comments whose file has left the diff. Overall comments never go missing. */
 export function goneComments(files: FileDiff[], comments: Comment[]): Comment[] {
   const paths = new Set(files.map((f) => f.path));

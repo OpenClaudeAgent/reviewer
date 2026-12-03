@@ -28,8 +28,7 @@ function CommentItem({ c }: { c: Comment }) {
           submitLabel="Save"
           onCancel={() => setEditing(false)}
           onSubmit={async (t) => {
-            await ctx.editComment(c.id, t);
-            setEditing(false);
+            if (await ctx.editComment(c.id, t)) setEditing(false); // stay open, with the text, if saving failed
           }}
         />
       ) : (
