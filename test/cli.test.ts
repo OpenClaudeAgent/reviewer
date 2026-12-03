@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import net from 'node:net';
 import { createServer } from 'node:http';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { review, runCli } from '../src/server/cli';
@@ -58,6 +58,22 @@ describe('review()', () => {
     await expect(review(notRepo, { ...base, dataDir: dir, preferredPort: 0 })).rejects.toThrow(/not a git repository/);
   });
 
+  it('does not remove a server record replaced by another process', async () => {
+    const dir = await dataDir();
+    const repo = await makeTmpRepo({ 'a.txt': 'file\n' });
+    const active = await review(repo.dir, { ...base, dataDir: dir, preferredPort: 0 });
+    const replacement = { pid: process.pid + 1, port: 51001 };
+    try {
+      const record = join(dir, 'server.json');
+      await writeFile(record, JSON.stringify(replacement));
+      await active.close?.();
+      expect(JSON.parse(await readFile(record, 'utf8'))).toEqual(replacement);
+    } finally {
+      await active.close?.();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('falls back to a free port when the preferred port is busy', async () => {
     const blocker = net.createServer();
     await new Promise<void>((ok) => blocker.listen(0, '127.0.0.1', () => ok()));
@@ -108,6 +124,29 @@ describe('the CLI entry point', () => {
     await expect(fetch(`http://127.0.0.1:${info.port}/api/repos`)).rejects.toThrow();
   });
 
+  it('opens the review URL by default', async () => {
+    const repo = await makeTmpRepo({ 'a.txt': 'file\n' });
+    const dir = await dataDir();
+    const opener = join(dir, process.platform === 'darwin' ? 'open' : 'xdg-open');
+    const marker = join(dir, 'opened-url');
+    await writeFile(opener, '#!/bin/sh\nprintf "%s" "$1" > "$REVIEWER_TEST_OPENED_URL"\n');
+    await chmod(opener, 0o755);
+    vi.stubEnv('PATH', `${dir}:${process.env.PATH ?? ''}`);
+    vi.stubEnv('REVIEWER_DATA_DIR', dir);
+    vi.stubEnv('REVIEWER_TEST_OPENED_URL', marker);
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const server = await review(repo.dir, { ...base, dataDir: dir, preferredPort: 0 });
+    try {
+      const cliProcess = { on: vi.fn(), exit: vi.fn() };
+      await runCli([repo.dir], cliProcess);
+      await vi.waitFor(async () => expect(await readFile(marker, 'utf8')).toBe(server.url));
+      expect(cliProcess.exit).not.toHaveBeenCalled();
+    } finally {
+      await server.close?.();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('reports an invalid repo and exits with status 1 without registering signal handlers', async () => {
     const dir = await dataDir();
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -118,13 +157,16 @@ describe('the CLI entry point', () => {
     expect(cliProcess.on).not.toHaveBeenCalled();
   });
 
-  it('reports registration errors returned by an existing server', async () => {
+  it.each([
+    [{ error: 'Repository rejected' }, 'Repository rejected'],
+    [{}, 'Could not register the repository'],
+  ])('reports registration errors returned by an existing server', async (body, message) => {
     const dir = await dataDir();
     const server = createServer((request, response) => {
       response.setHeader('content-type', 'application/json');
       if (request.method === 'POST') {
         response.statusCode = 422;
-        response.end(JSON.stringify({ error: 'Repository rejected' }));
+        response.end(JSON.stringify(body));
       } else {
         response.end('[]');
       }
@@ -134,6 +176,6 @@ describe('the CLI entry point', () => {
     const { port } = server.address() as net.AddressInfo;
     await writeFile(join(dir, 'server.json'), JSON.stringify({ port, pid: process.pid }));
     const repo = await makeTmpRepo({ 'a.txt': 'file\n' });
-    await expect(review(repo.dir, { ...base, dataDir: dir })).rejects.toThrow('Repository rejected');
+    await expect(review(repo.dir, { ...base, dataDir: dir })).rejects.toThrow(message);
   });
 });

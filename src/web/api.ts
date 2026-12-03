@@ -1,11 +1,7 @@
 import type { CommentStatusAction } from '../domain/comment';
-import type { Anchor, Comment, CommentStatus, FileDiff, Mode } from '../shared/types';
-
-export type RepoInfo = { id: string; path: string; name: string };
-export type Query = { mode: Mode; base?: string };
-export type DiffResponse = { files: FileDiff[]; comments: Comment[]; viewed: Record<string, string>; branch: string };
-export type Branches = { local: string[]; remote: string[]; defaultBase: string | null };
-export type NewComment = { scope: Comment['scope']; text: string; anchor?: Anchor; path?: string };
+import type { Comment, CommentStatus } from '../shared/types';
+import type { Branches, DiffResponse, NewComment, Query, RepoInfo } from '../shared/review-contract';
+export type { Branches, DiffResponse, NewComment, Query, RepoInfo } from '../shared/review-contract';
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -47,5 +43,8 @@ export const api = {
 export function subscribe(repoId: string, onChange: () => void): () => void {
   const es = new EventSource(`${r(repoId)}/events`);
   es.addEventListener('changed', () => onChange());
+  // The initial open closes the race between the first read and establishing the stream;
+  // subsequent opens reconcile changes missed while disconnected.
+  es.addEventListener('open', () => onChange());
   return () => es.close();
 }
