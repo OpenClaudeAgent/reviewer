@@ -26,8 +26,8 @@ Comments and "viewed" ticks are stored in `~/Library/Application Support/reviewe
 ## Develop
 
 ```sh
+npm run build     # builds the web page used by the CLI smoke test
 npm test          # unit and API tests
-npm run build     # builds the web page into dist/web
 ```
 
 There is no separate dev server for the page: after changing `src/web`, run `npm run build` and reload. The local API only accepts requests from its own address (`127.0.0.1` or `localhost` on its port), which keeps other web pages from reading your code through the browser.
@@ -39,8 +39,8 @@ Drafts are kept in the current browser tab while it remains open. Switching repo
 Use the Node version in `.node-version` and the npm version in `package.json`.
 Run `npm ci`, `npx playwright install chromium`, and then `npm run validate`. The command checks TypeScript and
 typed Oxlint, verifies the lint rules with fault and control fixtures, builds
-the browser app, runs Vitest with V8 coverage, and runs the Playwright scenarios
-in Chromium. Review domain and application modules cannot import adapters or
+the browser app, runs Vitest with V8 coverage, checks two targeted mutations,
+and runs the Playwright scenarios in Chromium. Review domain and application modules cannot import adapters or
 platform dependencies. Browser views access network data through the review
 session and view models.
 
@@ -52,6 +52,27 @@ reports, Playwright HTML report, and traces retained on failure. Assign every ne
 each of statements, branches, functions and lines. The gate compares exact
 counts before rounding and includes executable files the test suite never
 loads. Metrics with no executable items are marked as not applicable.
+
+### Checking view boundaries and test assertions
+
+Wire the classic HTTP client and the agent client at browser startup. Views
+subscribe to session state and call session actions. Keep client imports and
+network requests out of views, including new components. Run `npm run lint`
+to check production code and `npm run lint:fixtures` to exercise the boundary
+with forbidden view imports and an allowed assembly path.
+
+Run `npm run test:mutations` to check two review guarantees in isolation:
+
+- A late agent reply is recorded against its batch. If the reviewer edited the
+  thread after sending it, the thread keeps its current status.
+- Retrying an identical submission returns its original revision ID and leaves
+  the stored revision history unchanged.
+
+The unchanged implementation must pass first. Each modified implementation
+must then fail at its designated assertion. A surviving mutation means the
+test accepted the regression. A different failure or a timeout means the run
+did not verify the assertion. Use the reported test and diagnostic to
+investigate before changing the gate.
 
 ## Agent reviews
 
