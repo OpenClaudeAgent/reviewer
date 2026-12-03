@@ -153,6 +153,10 @@ describe('the CLI entry point', () => {
       await runCli([repo.dir], cliProcess);
       await vi.waitFor(async () => expect(await readFile(marker, 'utf8')).toBe(server.url));
       expect(cliProcess.exit).not.toHaveBeenCalled();
+      await rm(marker);
+      const reused = await review(repo.dir, { dataDir: dir });
+      expect(reused.reused).toBe(true);
+      await vi.waitFor(async () => expect(await readFile(marker, 'utf8')).toBe(server.url));
     } finally {
       await server.close?.();
       await rm(dir, { recursive: true, force: true });
