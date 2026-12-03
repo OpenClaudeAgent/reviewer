@@ -2,10 +2,9 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
 const metrics = ['statements', 'branches', 'functions', 'lines'];
-const target = { covered: 90, total: 100 };
+const minimumPercent = 90;
 const readJson = path => JSON.parse(readFileSync(path, 'utf8'));
 const ownership = readJson('scripts/coverage-modules.json');
-const baseline = readJson('scripts/coverage-baseline.json');
 const { total: projectTotal, ...coverage } = readJson('coverage/coverage-summary.json');
 const files = new Map(Object.entries(coverage).map(([path, counters]) => [
   relative(process.cwd(), path).split(sep).join('/'), counters,
@@ -32,9 +31,8 @@ for (const [module, paths] of Object.entries(ownership)) {
   modules[module] = aggregate;
   for (const metric of metrics) {
     const actual = aggregate[metric];
-    const floor = baseline[module]?.[metric]?.total ? baseline[module][metric] : target;
-    if (actual.total && actual.covered * floor.total < floor.covered * actual.total) {
-      failures.push(`${module} ${metric}: ${actual.covered}/${actual.total} is below ${floor.covered}/${floor.total}`);
+    if (actual.total && actual.covered * 100 < minimumPercent * actual.total) {
+      failures.push(`${module} ${metric}: ${actual.covered}/${actual.total} is below ${minimumPercent}%`);
     }
   }
 }

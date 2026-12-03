@@ -38,14 +38,17 @@ Drafts are kept in the current browser tab while it remains open. Switching repo
 
 Use the Node version in `.node-version` and the npm version in `package.json`.
 Run `npm ci`, `npx playwright install chromium`, and then `npm run validate`. The command checks TypeScript and
-typed Oxlint, proves the three required lint rules with fault and control
-fixtures, builds the browser app, runs Vitest with V8 coverage, and runs the Playwright scenarios in Chromium.
+typed Oxlint, verifies the lint rules with fault and control fixtures, builds
+the browser app, runs Vitest with V8 coverage, and runs the Playwright scenarios
+in Chromium. Review domain and application modules cannot import adapters or
+platform dependencies. Browser views access network data through the review
+session and view models.
 
 The module coverage report is written to `coverage/modules.md`, with exact
 counts in `coverage/modules.json` and per-file details in `coverage/`.
 GitHub Actions publishes the module table and uploads the coverage and JUnit
 reports, Playwright HTML report, and traces retained on failure. Assign every new production TypeScript file to a module in
-`scripts/coverage-modules.json`. The initial floors in
-`scripts/coverage-baseline.json` come from commit `3235f19`. New modules need
-90% for each applicable metric. Raise the baseline as coverage improves until
-each module reaches at least 90% on statements, branches, functions and lines.
+`scripts/coverage-modules.json`. Every module must reach at least 90% on
+each of statements, branches, functions and lines. The gate compares exact
+counts before rounding and includes executable files the test suite never
+loads. Metrics with no executable items are marked as not applicable.

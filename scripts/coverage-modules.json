@@ -40,8 +40,6 @@
     "src/web/App.tsx",
     "src/web/api.ts",
     "src/web/main.tsx",
-    "src/web/action.ts",
-    "src/web/latest.ts",
     "src/web/review-context.ts",
     "src/web/session.ts",
     "src/web/view-model.ts",
