@@ -1,4 +1,7 @@
 import { execFile } from 'node:child_process';
+import type { ReviewGit } from '../application/review';
+import { parseDiff } from './parse';
+
 import type { Mode } from '../shared/types';
 
 export class ReviewerError extends Error {}
@@ -99,3 +102,9 @@ export async function listBranches(
   const defaultBase = pick('develop') ?? pick('main') ?? pick('master') ?? null;
   return { local, remote, defaultBase };
 }
+
+export const reviewGit: ReviewGit = {
+  readDiff: async (repo, query) => parseDiff(await getRawDiff(repo, query.mode, query.base)),
+  currentBranch,
+  listBranches,
+};

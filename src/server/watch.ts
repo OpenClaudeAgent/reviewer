@@ -25,14 +25,22 @@ export function watchRepo(repo: string, onChange: () => void, debounceMs = 300, 
     clearTimeout(timer);
     timer = setTimeout(onChange, debounceMs);
   });
-  // An EventEmitter 'error' with no listener throws and would take down the whole server.
-  watcher.on('error', (e) => onError?.(e));
-  const ready = new Promise<void>((resolve) => watcher.once('ready', () => resolve()));
+  let finish: () => void;
+  const ready = new Promise<void>((resolve, reject) => {
+    finish = resolve;
+    watcher.once('ready', resolve);
+    // After readiness, report errors without taking down active subscriptions.
+    watcher.on('error', (error) => {
+      reject(error);
+      onError?.(error);
+    });
+  });
   return {
     watcher,
     ready,
     close: async () => {
       clearTimeout(timer);
+      finish();
       await watcher.close();
     },
   };
