@@ -3,7 +3,9 @@ import { mkdir, open, readFile, rm } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import type { AgentJoin, AgentReplyInput, AgentSubmission, AgentWait } from '../shared/agent-contract';
+import type { AgentJoin, AgentReplyInput, AgentWait } from '../shared/agent-contract';
+import { isAgentId, isAgentJoin, isAgentSubmission, isAgentToken, isAgentWait } from '../shared/agent-value';
+import { isNonemptyString, isRecord } from '../shared/review-value';
 import { writePrivateFile } from './agent-store';
 
 type Binding = { reviewId: string; agentToken: string };
@@ -72,7 +74,7 @@ async function ensureServer(dataDir: string): Promise<string> {
 }
 
 async function request<T>(
-  origin: string, path: string, body: unknown, token?: string, signal?: AbortSignal,
+  origin: string, path: string, body: unknown, valid: (value: unknown) => value is T, token?: string, signal?: AbortSignal,
 ): Promise<T> {
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (token) headers.authorization = `Bearer ${token}`;
@@ -81,8 +83,12 @@ async function request<T>(
     method: 'POST', headers, body: JSON.stringify(body),
     signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
   });
-  const parsed = await response.json() as T & { error?: string };
-  if (!response.ok) throw new Error(parsed.error ?? `Reviewer returned HTTP ${response.status}`);
+  const parsed: unknown = await response.json().catch(() => undefined);
+  if (!response.ok) {
+    const message = isRecord(parsed) && isNonemptyString(parsed.error) ? parsed.error : `Reviewer returned HTTP ${response.status}`;
+    throw new Error(message);
+  }
+  if (!valid(parsed)) throw new Error('Reviewer server returned an invalid agent response');
   return parsed;
 }
 
@@ -91,7 +97,7 @@ export function createAgentClient(configuredDataDir: string) {
   const directory = join(dataDir, 'agent-bindings');
 
   async function bind(reviewId: string): Promise<Binding> {
-    if (!/^[a-f0-9-]{36}$/.test(reviewId)) throw new Error('Invalid review ID');
+    if (!isAgentId(reviewId)) throw new Error('Invalid review ID');
     let binding: Binding;
     try {
       binding = JSON.parse(await readFile(join(directory, `${reviewId}.json`), 'utf8')) as Binding;
@@ -99,7 +105,7 @@ export function createAgentClient(configuredDataDir: string) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       throw new Error('No local agent credentials for this review');
     }
-    if (binding.reviewId !== reviewId || !/^[\w-]{43}$/.test(binding.agentToken)) {
+    if (binding.reviewId !== reviewId || !isAgentToken(binding.agentToken)) {
       throw new Error('Invalid local agent credentials');
     }
     return binding;
@@ -108,7 +114,11 @@ export function createAgentClient(configuredDataDir: string) {
   return {
     async join(path: string): Promise<AgentJoin> {
       const origin = await ensureServer(dataDir);
-      const joined = await request<AgentJoin>(origin, '', { path: resolve(path) });
+      const joined = await request(origin, '', { path: resolve(path) }, isAgentJoin);
+      const reviewUrl = new URL(joined.url);
+      if (reviewUrl.origin !== origin || reviewUrl.searchParams.get('review') !== joined.reviewId) {
+        throw new Error('Reviewer server returned an invalid review URL');
+      }
       await mkdir(directory, { recursive: true, mode: 0o700 });
       await writePrivateFile(join(directory, `${joined.reviewId}.json`), {
         reviewId: joined.reviewId, agentToken: joined.agentToken,
@@ -121,14 +131,15 @@ export function createAgentClient(configuredDataDir: string) {
       for (;;) {
         let result: AgentWait;
         try {
-          result = await request<AgentWait>(origin, `/${reviewId}/wait`, {}, agentToken, signal);
+          result = await request(origin, `/${reviewId}/wait`, {}, isAgentWait, agentToken, signal);
         } catch (error) {
           if (!(error instanceof TypeError) || signal.aborted) throw error;
           origin = await ensureServer(dataDir);
-          result = await request<AgentWait>(origin, `/${reviewId}/wait`, {}, agentToken, signal);
+          result = await request(origin, `/${reviewId}/wait`, {}, isAgentWait, agentToken, signal);
         }
-        if (result.kind === 'closed') return result;
         if (result.kind === 'pending') continue;
+        if (result.reviewId !== reviewId) throw new Error('Reviewer server returned a different review');
+        if (result.kind === 'closed') return result;
         const feedbackDir = join(dataDir, 'agent-feedback', reviewId);
         await mkdir(feedbackDir, { recursive: true, mode: 0o700 });
         const feedbackPath = join(feedbackDir, `${result.batch.id}.json`);
@@ -139,7 +150,11 @@ export function createAgentClient(configuredDataDir: string) {
     async submit(reviewId: string, batchId: string, replies: AgentReplyInput[]) {
       const { agentToken } = await bind(reviewId);
       const origin = await ensureServer(dataDir);
-      return request<AgentSubmission>(origin, `/${reviewId}/submit`, { batchId, replies }, agentToken);
+      const result = await request(origin, `/${reviewId}/submit`, { batchId, replies }, isAgentSubmission, agentToken);
+      if (result.reviewId !== reviewId || result.batchId !== batchId) {
+        throw new Error('Reviewer server returned a different review or batch');
+      }
+      return result;
     },
   };
 }

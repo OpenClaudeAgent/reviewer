@@ -5,7 +5,7 @@ import { isComment } from '../shared/review-value';
 import { decodeHttpError, isAck, isBranches, isDiff, isEdited, isRegistered, isRepos } from './review-response';
 export type { Branches, DiffResponse, NewComment, Query, RepoInfo } from '../shared/review-contract';
 
-async function call<T>(url: string, valid: (body: unknown) => body is T, init?: RequestInit): Promise<T> {
+export async function call<T>(url: string, valid: (body: unknown) => body is T, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
   const body: unknown = await res.json().catch(() => undefined);
   if (!res.ok) throw decodeHttpError(body, res.status, res.statusText);

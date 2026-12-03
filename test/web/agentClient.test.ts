@@ -2,7 +2,14 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createAgentClient } from '../../src/web/agent-client';
 afterEach(() => vi.unstubAllGlobals());
 it('isolates reviewer mutations with the review id and bearer token', async () => {
-  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ok: true }) });
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json({
+      id: 'comment-1', scope: 'overall', text: 'Please change',
+      status: 'open', outdated: false, createdAt: '2026-01-01',
+    }))
+    .mockResolvedValueOnce(Response.json({
+      batchId: '00000000-0000-0000-0000-000000000001', revisionId: '00000000-0000-0000-0000-000000000002',
+    }));
   vi.stubGlobal('fetch', fetch);
   const agent = createAgentClient('review-1', 'secret');
   await agent.client.addComment('repo', { mode: 'uncommitted' }, { scope: 'overall', text: 'Please change' });

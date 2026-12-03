@@ -54,7 +54,9 @@
     "src/server/agent-json.ts",
     "src/server/agent-routes.ts",
     "src/server/agent-store.ts",
-    "src/shared/agent-contract.ts"
+    "src/shared/agent-contract.ts",
+    "src/shared/agent-value.ts",
+    "src/web/agent-client.ts"
   ],
   "theme": ["src/web/useTheme.ts"],
   "httpContract": ["src/shared/review-value.ts", "src/web/review-response.ts"],

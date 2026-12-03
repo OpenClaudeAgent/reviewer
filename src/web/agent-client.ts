@@ -1,38 +1,35 @@
 import type { AgentReview } from '../shared/agent-contract';
-import type { Comment } from '../shared/types';
-import type { DiffResponse, NewComment, Query } from './api';
+import { isAgentClosed, isAgentPublication, isAgentReview } from '../shared/agent-value';
+import type { NewComment, Query } from '../shared/review-contract';
+import { isComment } from '../shared/review-value';
+import { call } from './api';
+import { isAck, isDiff, isEdited } from './review-response';
 import { liveClient, type SessionClient } from './session';
 
 /** A reviewer capability is kept in memory and sent only in authorization headers. */
 export function createAgentClient(reviewId: string, token: string) {
   const review = encodeURIComponent(reviewId);
   const root = `/api/agent/reviews/${review}`;
-  async function request<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
-    const response = await fetch(url, {
+  function request<T>(url: string, valid: (body: unknown) => body is T, method = 'GET', body?: unknown) {
+    return call(url, valid, {
       method,
       headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-    const value: unknown = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const error = value && typeof value === 'object' && 'error' in value ? (value as { error?: unknown }).error : undefined;
-      throw new Error(typeof error === 'string' ? error : response.statusText);
-    }
-    return value as T;
   }
   const path = (repo: string, resource: string, q: Query) =>
     `/api/repos/${encodeURIComponent(repo)}/${resource}?mode=${q.mode}${q.base ? `&base=${encodeURIComponent(q.base)}` : ''}&review=${review}`;
   const client: SessionClient = {
     ...liveClient,
-    diff: (repo, q) => request<DiffResponse>(path(repo, 'diff', q)),
-    addComment: (repo, q, comment: NewComment) => request<Comment>(path(repo, 'comments', q), 'POST', comment),
-    editComment: (repo, q, id, text) => request<Comment | null>(path(repo, `comments/${encodeURIComponent(id)}`, q), 'PATCH', { text }),
-    deleteComment: (repo, q, id) => request<{ ok: true }>(path(repo, `comments/${encodeURIComponent(id)}`, q), 'DELETE'),
+    diff: (repo, q) => request(path(repo, 'diff', q), isDiff),
+    addComment: (repo, q, comment: NewComment) => request(path(repo, 'comments', q), isComment, 'POST', comment),
+    editComment: (repo, q, id, text) => request(path(repo, `comments/${encodeURIComponent(id)}`, q), isEdited, 'PATCH', { text }),
+    deleteComment: (repo, q, id) => request(path(repo, `comments/${encodeURIComponent(id)}`, q), isAck, 'DELETE'),
     changeCommentStatus: (repo, q, ids, action) => {
       if (action === 'confirmCopy') return Promise.reject(new Error('Send feedback to the agent instead.'));
-      return request<{ ok: true }>(path(repo, 'comments/status', q), 'POST', { ids, status: action === 'resolve' ? 'resolved' : 'open' });
+      return request(path(repo, 'comments/status', q), isAck, 'POST', { ids, status: action === 'resolve' ? 'resolved' : 'open' });
     },
-    setViewed: (repo, q, file, hash) => request<{ ok: true }>(path(repo, 'viewed', q), 'POST', { path: file, hash }),
+    setViewed: (repo, q, file, hash) => request(path(repo, 'viewed', q), isAck, 'POST', { path: file, hash }),
     subscribe: (repo, onChange) => {
       const stop = liveClient.subscribe(repo, onChange);
       // Agent replies can arrive without a Git event.
@@ -42,9 +39,9 @@ export function createAgentClient(reviewId: string, token: string) {
   };
   return {
     client,
-    inspect: () => request<AgentReview>(root),
-    send: (ids: string[]) => request<{ batchId: string; revisionId: string }>(`${root}/send`, 'POST', { ids }),
-    close: () => request<{ closed: true }>(`${root}/close`, 'POST', {}),
+    inspect: () => request(root, (value): value is AgentReview => isAgentReview(value) && value.id === reviewId),
+    send: (ids: string[]) => request(`${root}/send`, isAgentPublication, 'POST', { ids }),
+    close: () => request(`${root}/close`, isAgentClosed, 'POST', {}),
   };
 }
 export type AgentClient = ReturnType<typeof createAgentClient>;
