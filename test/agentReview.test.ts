@@ -117,3 +117,25 @@ it('rejects cross-review credentials and replies, then closes a resumed wait', a
   await expect(service.addComment(a.reviewId, a.reviewerToken, { scope: 'overall', text: 'late' }))
     .rejects.toMatchObject({ kind: 'conflict' });
 });
+
+it('records a late reply without marking an edited sent thread answered', async () => {
+  const setup = harness();
+  const service = setup.create();
+  const { reviewId, reviewerToken, agentToken } = await service.join('repo', '/repo');
+  const thread = await service.addComment(reviewId, reviewerToken, { scope: 'overall', text: 'Original question' });
+  const sent = await service.send(reviewId, reviewerToken, [thread.id]);
+  const edited = { ...thread, status: 'sent', text: 'Updated question' };
+  expect(await service.changeComments(reviewId, reviewerToken, [thread.id], { type: 'edit', text: edited.text }))
+    .toEqual([edited]);
+
+  expect(await service.wait(reviewId, agentToken, new AbortController().signal)).toEqual({
+    kind: 'batch', reviewId, batch: { id: sent.batchId, revisionId: sent.revisionId, comments: [thread] },
+  });
+  const reply = { commentId: thread.id, text: 'Answer to the original question' };
+  const submitted = await service.submit(reviewId, agentToken, sent.batchId, [reply]);
+
+  expect((await service.snapshot(reviewId, reviewerToken)).comments).toEqual([edited]);
+  expect((await service.inspect(reviewId, reviewerToken)).replies).toEqual([
+    { ...reply, id: expect.any(String), author: 'agent', batchId: sent.batchId, revisionId: submitted.revisionId },
+  ]);
+});
