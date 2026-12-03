@@ -15,6 +15,7 @@ ln -s ~/Developer/reviewer/bin/review /usr/local/bin/review   # or any folder on
 
 ```sh
 review ~/migrosonline/migrosapp        # or run `review` inside a repo
+review --help                           # show usage and examples
 review . --no-open                      # print the URL, do not open the browser
 ```
 
