@@ -34,6 +34,27 @@ export function Component({ show }: { show: boolean }) {
     fault: "import '../../server/app';",
     control: "import type { Mode } from '../../shared/types';\nexport type { Mode };",
   },
+  {
+    folder: 'src/web/components',
+    filename: 'network-import.tsx',
+    diagnostic: 'eslint(no-restricted-imports)',
+    fault: "import { api } from '../../api';\nexport const load = api.repos;",
+    control: "import type { RepoInfo } from '../../../shared/review-contract';\nexport type { RepoInfo };",
+  },
+  {
+    folder: 'src/web/components',
+    filename: 'network-fetch.tsx',
+    diagnostic: 'eslint(no-restricted-globals)',
+    fault: "export const load = () => fetch('/api/repos');",
+    control: "export const load = (read: () => Promise<unknown>) => read();",
+  },
+  {
+    folder: 'src/web/components',
+    filename: 'network-events.tsx',
+    diagnostic: 'eslint(no-restricted-globals)',
+    fault: "export const subscribe = () => new window.EventSource('/api/repos/repo/events');",
+    control: "export const subscribe = (listen: () => () => void) => listen();",
+  },
 ];
 
 for (const { folder, filename, diagnostic, fault, control } of fixtures) {
