@@ -1,4 +1,4 @@
-import { randomUUID, createHash } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { createAgentReviews } from '../src/application/agent-review';
 import type { ReviewSession } from '../src/domain/agent-review';
@@ -7,6 +7,7 @@ import type { Comment, FileDiff } from '../src/shared/types';
 function harness({ waitMs = 1_000 }: { waitMs?: number | null } = {}) {
   const data = new Map<string, ReviewSession>();
   let token = 0;
+  let identity = 999;
   let patch = 'initial patch';
   const capture = vi.fn(async (_path: string): Promise<{ patch: string; branch: string; files: FileDiff[] }> => ({
     patch, branch: 'main', files: [],
@@ -18,7 +19,7 @@ function harness({ waitMs = 1_000 }: { waitMs?: number | null } = {}) {
     storage: { load, save },
     capture,
     reanchor,
-    newId: randomUUID,
+    newId: () => `00000000-0000-4000-8000-${String(identity--).padStart(12, '0')}`,
     issueToken: () => `token-${++token}`,
     digest: value => createHash('sha256').update(value).digest('hex'),
     now: () => '2026-01-01T00:00:00.000Z',
@@ -72,19 +73,11 @@ it('replays one immutable batch across restart and an identical submission witho
   }))));
 });
 
-it('guards concurrent waits, aborts only the waiting client, and publishes after a durable transaction', async () => {
+it('publishes feedback only after a durable transaction', async () => {
   const setup = harness();
   const service = setup.create();
   const { reviewId, reviewerToken, agentToken } = await service.join('repo', '/repo');
   await expect(service.wait(reviewId, reviewerToken, new AbortController().signal)).rejects.toMatchObject({ kind: 'forbidden' });
-  const lifetime = new AbortController();
-  const starting = setup.load.mock.calls.length;
-  const waiting = service.wait(reviewId, agentToken, lifetime.signal);
-  await vi.waitFor(() => expect(setup.load.mock.calls.length).toBeGreaterThan(starting + 1));
-  await expect(service.wait(reviewId, agentToken, new AbortController().signal)).rejects.toMatchObject({ kind: 'conflict' });
-  lifetime.abort();
-  await expect(waiting).resolves.toEqual({ kind: 'pending' });
-
   const comment = await service.addComment(reviewId, reviewerToken, { scope: 'overall', text: 'Keep this' });
   const baseline = setup.load.mock.calls.length;
   const resumed = service.wait(reviewId, agentToken, new AbortController().signal);
@@ -267,6 +260,31 @@ it('does not deliver a waiting batch to a client with an already aborted signal'
   expect(setup.data.get(reviewId)?.batches[0].delivered).toBe(false);
 });
 
+it('rejects concurrent waits and releases an aborted wait before its deadline', async () => {
+  vi.useFakeTimers();
+  try {
+    const setup = harness();
+    const service = setup.create();
+    const { reviewId, agentToken } = await service.join('repo', '/repo');
+    const lifetime = new AbortController();
+    const settled = vi.fn();
+    void service.wait(reviewId, agentToken, lifetime.signal).then(settled, settled);
+    await vi.advanceTimersByTimeAsync(0);
+    const concurrent = vi.fn();
+    void service.wait(reviewId, agentToken, new AbortController().signal).then(concurrent, concurrent);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(concurrent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: 'conflict' }));
+    expect(settled).not.toHaveBeenCalled();
+    lifetime.abort();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toHaveBeenCalledExactlyOnceWith({ kind: 'pending' });
+    expect(vi.getTimerCount()).toBe(0);
+    expect(setup.load).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 
 it('uses the live checkout for snapshots and freezes the anchored comment in the published batch', async () => {
   const setup = harness();
@@ -286,9 +304,17 @@ it('uses the live checkout for snapshots and freezes the anchored comment in the
   expect(setup.reanchor).toHaveBeenLastCalledWith(thread, files);
   const { batchId, revisionId } = await service.send(reviewId, reviewerToken, [thread.id]);
   setup.reanchor.mockReturnValue({ ...thread, outdated: true });
-  expect(await service.wait(reviewId, agentToken, new AbortController().signal)).toEqual({
-    kind: 'batch', reviewId, batch: { id: batchId, revisionId, comments: [relocated] },
-  });
+  vi.useFakeTimers();
+  try {
+    const settled = vi.fn();
+    void service.wait(reviewId, agentToken, new AbortController().signal).then(settled, settled);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toHaveBeenCalledExactlyOnceWith({
+      kind: 'batch', reviewId, batch: { id: batchId, revisionId, comments: [relocated] },
+    });
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it.each([
