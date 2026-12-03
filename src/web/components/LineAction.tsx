@@ -8,7 +8,7 @@ export function LineAction({ file, side, no }: { file: FileDiff; side: Side; no:
   const ctx = useReview();
   return (
     <button
-      class="plus"
+      class="line-add"
       aria-label={`Comment on ${side} line ${no}`}
       title="Comment on this line (shift-click to extend the range)"
       onClick={(e) => ctx.beginDraft(file, side, no, e.shiftKey)}

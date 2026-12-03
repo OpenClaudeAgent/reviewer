@@ -90,8 +90,8 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .comment .text { white-space: pre-wrap; word-break: break-word; }
 .badge.warn { border-color: var(--comment-border); color: var(--comment-border); }
 .row, .half { position: relative; }
-.plus { position: absolute; left: 4px; top: 50%; transform: translateY(-50%); z-index: 1; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: var(--accent); color: #fff; font: 600 16px/22px var(--code-font); text-align: center; opacity: 0; } /* z-index stays below the sticky file header (5) */
-.row:hover .plus, .half:hover .plus, .plus:focus-visible { opacity: 1; }
+.line-add { position: absolute; left: 4px; top: 50%; transform: translateY(-50%); z-index: 1; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: var(--accent); color: #fff; font: 600 16px/22px var(--code-font); text-align: center; opacity: 0; } /* z-index stays below the sticky file header (5) */
+.row:hover .line-add, .half:hover .line-add, .line-add:focus-visible { opacity: 1; }
 .row.selected, .half.selected { background: var(--selected-bg); box-shadow: inset 3px 0 0 var(--accent); }
 button.quiet { background: none; border-color: transparent; color: var(--muted); font-size: 14px; }
 button.quiet:hover { color: var(--text); border-color: var(--border); }

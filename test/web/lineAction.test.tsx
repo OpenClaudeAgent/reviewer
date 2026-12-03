@@ -134,3 +134,12 @@ describe('shift-click on the +', () => {
     expect(screen.getByText('Cannot extend across a gap.')).toBeTruthy();
   });
 });
+
+describe('the + button styling hook', () => {
+  it('does not reuse the "plus" class, which already colours the +N added-lines counts green', () => {
+    show('unified', ctx());
+    const btn = screen.getByLabelText('Comment on new line 1');
+    expect(btn.classList.contains('plus')).toBe(false);
+    expect(btn.classList.contains('line-add')).toBe(true);
+  });
+});
